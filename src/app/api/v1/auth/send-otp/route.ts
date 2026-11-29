@@ -5,6 +5,7 @@ import { ApiError, handle, ok, parseBody } from "@/lib/api";
 import { generateOtp, hashOtp, saveOtpInMemory } from "@/lib/auth";
 import { sendOtpSchema } from "@/lib/validation";
 import { sendEmail } from "@/lib/services/email";
+import { sendSmsOtp } from "@/lib/services/sms";
 
 export const dynamic = "force-dynamic";
 
@@ -65,38 +66,13 @@ export async function POST(request: Request) {
 
     // 2. Dispatch Mobile SMS OTP (if Phone requested)
     if (phone) {
-      const fast2smsKey = process.env.FAST2SMS_API_KEY;
-      const msg91Key = process.env.MSG91_API_KEY;
-
-      if (fast2smsKey) {
-        try {
-          await fetch("https://www.fast2sms.com/dev/bulkV2", {
-            method: "POST",
-            headers: {
-              "Content-Type": "application/json",
-              authorization: fast2smsKey,
-            },
-            body: JSON.stringify({
-              route: "q",
-              message: `Your VeggieFlick OTP code is ${code}. Valid for 3 minutes. Do not share with anyone.`,
-              language: "english",
-              flash: "0",
-              numbers: String(phone),
-            }),
-          });
-        } catch (err) {
-          console.warn("Fast2SMS API fetch error:", err);
-        }
-      } else if (msg91Key) {
-        await fetch("https://control.msg91.com/api/v5/otp", {
-          method: "POST",
-          headers: { "Content-Type": "application/json", authkey: msg91Key },
-          body: JSON.stringify({
-            template_id: process.env.MSG91_TEMPLATE_ID ?? "veggieflick_otp",
-            mobile: `91${phone}`,
-            otp: code,
-          }),
-        }).catch(() => undefined);
+      const smsResult = await sendSmsOtp(phone, code);
+      if (!smsResult.success) {
+        throw new ApiError(
+          smsResult.error || "Failed to send SMS OTP. Please check Fast2SMS settings in Admin Settings.",
+          400,
+          "SMS_DISPATCH_FAILED"
+        );
       }
     }
 

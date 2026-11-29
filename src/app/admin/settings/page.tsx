@@ -145,7 +145,7 @@ export default function AdminStoreSettingsPage() {
   const { notify } = useApp();
   const { isStoreOpen, toggleStoreStatus } = useStoreStatus();
   const [activeTab, setActiveTab] = useState<
-    "general" | "pricing" | "partners" | "payments" | "email" | "whatsapp" | "reviews"
+    "general" | "pricing" | "partners" | "payments" | "email" | "sms" | "whatsapp" | "reviews"
   >("general");
 
   // Store Legal & Business Information State
@@ -199,6 +199,19 @@ export default function AdminStoreSettingsPage() {
   const [testingEmail, setTestingEmail] = useState(false);
   const [emailTestResult, setEmailTestResult] = useState<{ success: boolean; message: string } | null>(null);
 
+  // SMS & Fast2SMS State
+  const [fast2smsApiKey, setFast2smsApiKey] = useState("");
+  const [maskedFast2smsKey, setMaskedFast2smsKey] = useState("");
+  const [showFast2smsKey, setShowFast2smsKey] = useState(false);
+  const [fast2smsRoute, setFast2smsRoute] = useState<"auto" | "q" | "otp" | "dlt">("auto");
+  const [fast2smsSenderId, setFast2smsSenderId] = useState("");
+  const [fast2smsTemplateId, setFast2smsTemplateId] = useState("");
+  const [isSmsConfigured, setIsSmsConfigured] = useState(false);
+  const [savingSms, setSavingSms] = useState(false);
+  const [testingSms, setTestingSms] = useState(false);
+  const [testSmsPhone, setTestSmsPhone] = useState("8667038564");
+  const [smsTestResult, setSmsTestResult] = useState<{ success: boolean; message: string } | null>(null);
+
   useEffect(() => {
     fetch("/api/v1/admin/settings/email")
       .then((r) => r.json())
@@ -212,7 +225,84 @@ export default function AdminStoreSettingsPage() {
         }
       })
       .catch(() => undefined);
+
+    fetch("/api/v1/admin/settings/sms")
+      .then((r) => r.json())
+      .then((res) => {
+        if (res.success && res.data) {
+          setIsSmsConfigured(Boolean(res.data.isConfigured));
+          if (res.data.maskedKey) setMaskedFast2smsKey(res.data.maskedKey);
+          if (res.data.route) setFast2smsRoute(res.data.route);
+          if (res.data.senderId) setFast2smsSenderId(res.data.senderId);
+          if (res.data.templateId) setFast2smsTemplateId(res.data.templateId);
+        }
+      })
+      .catch(() => undefined);
   }, []);
+
+  const handleSaveSms = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSavingSms(true);
+    try {
+      const res = await fetch("/api/v1/admin/settings/sms", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "save",
+          fast2smsApiKey,
+          route: fast2smsRoute,
+          senderId: fast2smsSenderId,
+          templateId: fast2smsTemplateId,
+        }),
+      });
+      const json = await res.json();
+      setSavingSms(false);
+      if (json.success) {
+        setIsSmsConfigured(true);
+        if (fast2smsApiKey.trim()) {
+          setMaskedFast2smsKey(`${fast2smsApiKey.trim().slice(0, 4)}••••••••${fast2smsApiKey.trim().slice(-4)}`);
+          setFast2smsApiKey("");
+        }
+        notify("Fast2SMS credentials saved and activated!");
+      } else {
+        notify(json.error?.message || "Could not save Fast2SMS credentials");
+      }
+    } catch {
+      setSavingSms(false);
+      notify("Network error saving Fast2SMS credentials");
+    }
+  };
+
+  const handleTestSms = async () => {
+    setTestingSms(true);
+    setSmsTestResult(null);
+    try {
+      const res = await fetch("/api/v1/admin/settings/sms", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "test",
+          testPhone: testSmsPhone,
+        }),
+      });
+      const json = await res.json();
+      setTestingSms(false);
+      if (json.success && json.data) {
+        setSmsTestResult({
+          success: Boolean(json.data.sent),
+          message: json.data.message || "SMS test completed",
+        });
+      } else {
+        setSmsTestResult({
+          success: false,
+          message: json.error?.message || "Fast2SMS dispatch failed",
+        });
+      }
+    } catch {
+      setTestingSms(false);
+      setSmsTestResult({ success: false, message: "Network error reaching SMS test endpoint" });
+    }
+  };
 
   const handleSaveEmail = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -575,6 +665,7 @@ export default function AdminStoreSettingsPage() {
           { id: "general", label: "Business & Legal Profile", icon: Building2 },
           { id: "payments", label: "Razorpay Gateway", icon: CreditCard },
           { id: "email", label: "Email & Gmail OTP", icon: Mail },
+          { id: "sms", label: "SMS & Fast2SMS OTP", icon: Phone },
           { id: "pricing", label: "Rate & Fee Structure", icon: IndianRupee },
           { id: "partners", label: "Delivery Partners", icon: Truck },
           { id: "whatsapp", label: "WhatsApp Business", icon: MessageSquare },
@@ -1275,6 +1366,165 @@ export default function AdminStoreSettingsPage() {
                 <li>Go to <a href="https://myaccount.google.com/apppasswords" target="_blank" rel="noreferrer" className="text-emerald-700 font-bold underline inline-flex items-center gap-0.5">App Passwords <ExternalLink size={11} /></a></li>
                 <li>Type <strong>VeggieFlick</strong> under App Name and click <strong>Create</strong>.</li>
                 <li>Copy the 16-letter yellow password and paste it in the box on the left!</li>
+              </ol>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* TAB: FAST2SMS MOBILE OTP */}
+      {activeTab === "sms" && (
+        <div className="grid gap-6 lg:grid-cols-3">
+          <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-xs lg:col-span-2 space-y-6">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+              <div>
+                <h2 className="font-extrabold text-slate-900 flex items-center gap-2 text-sm">
+                  <Phone className="text-emerald-700" size={18} /> Fast2SMS Mobile OTP Gateway
+                </h2>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Configure your Fast2SMS API Key & Route for real 6-digit Indian mobile OTPs.
+                </p>
+              </div>
+              {isSmsConfigured ? (
+                <span className="inline-flex items-center gap-1.5 text-xs font-extrabold text-emerald-800 bg-emerald-50 px-3 py-1.5 rounded-full border border-emerald-200">
+                  <CheckCircle2 size={14} className="text-emerald-600" /> Fast2SMS Active
+                </span>
+              ) : (
+                <span className="inline-flex items-center gap-1.5 text-xs font-extrabold text-amber-800 bg-amber-50 px-3 py-1.5 rounded-full border border-amber-200">
+                  <Info size={14} className="text-amber-600" /> Not Configured
+                </span>
+              )}
+            </div>
+
+            <form onSubmit={handleSaveSms} className="space-y-4 text-xs">
+              <div>
+                <label className="block font-bold text-slate-700 mb-1">
+                  Fast2SMS API Authorization Key
+                </label>
+                <div className="relative max-w-lg">
+                  <input
+                    type={showFast2smsKey ? "text" : "password"}
+                    value={fast2smsApiKey}
+                    onChange={(e) => setFast2smsApiKey(e.target.value)}
+                    placeholder={maskedFast2smsKey || "Paste your Fast2SMS Dev API key"}
+                    className="field pr-10 font-mono text-xs"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowFast2smsKey(!showFast2smsKey)}
+                    className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
+                  >
+                    {showFast2smsKey ? <EyeOff size={15} /> : <Eye size={15} />}
+                  </button>
+                </div>
+                {maskedFast2smsKey && !fast2smsApiKey && (
+                  <p className="text-[11px] text-emerald-700 mt-1 font-medium">
+                    Saved key active ({maskedFast2smsKey}). Leave blank to keep existing key.
+                  </p>
+                )}
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 max-w-lg">
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">SMS Route</label>
+                  <select
+                    value={fast2smsRoute}
+                    onChange={(e) => setFast2smsRoute(e.target.value as "auto" | "q" | "otp" | "dlt")}
+                    className="field text-xs"
+                  >
+                    <option value="auto">Auto (Quick SMS then OTP fallback)</option>
+                    <option value="q">Quick SMS (route: q)</option>
+                    <option value="otp">OTP Route (route: otp)</option>
+                    <option value="dlt">DLT Route (route: dlt)</option>
+                  </select>
+                </div>
+                {fast2smsRoute === "dlt" && (
+                  <>
+                    <div>
+                      <label className="block font-bold text-slate-700 mb-1">DLT Sender ID (6 chars)</label>
+                      <input
+                        type="text"
+                        value={fast2smsSenderId}
+                        onChange={(e) => setFast2smsSenderId(e.target.value)}
+                        placeholder="VFLICK"
+                        className="field text-xs font-mono"
+                      />
+                    </div>
+                    <div className="sm:col-span-2">
+                      <label className="block font-bold text-slate-700 mb-1">Fast2SMS DLT Message / Template ID</label>
+                      <input
+                        type="text"
+                        value={fast2smsTemplateId}
+                        onChange={(e) => setFast2smsTemplateId(e.target.value)}
+                        placeholder="1707xxxxxxxxxxxxxxx"
+                        className="field text-xs font-mono"
+                      />
+                    </div>
+                  </>
+                )}
+              </div>
+
+              <div className="pt-2 flex flex-wrap items-center gap-3">
+                <button
+                  type="submit"
+                  disabled={savingSms}
+                  className="btn btn-primary bg-emerald-800 hover:bg-emerald-900 px-5 py-2.5 text-xs font-bold gap-2"
+                >
+                  {savingSms ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save size={15} />}
+                  Save & Activate Fast2SMS
+                </button>
+              </div>
+            </form>
+
+            <div className="p-4 rounded-xl border border-emerald-200 bg-emerald-50/50 space-y-3">
+              <h3 className="text-xs font-black uppercase tracking-wider text-emerald-950 flex items-center gap-1.5">
+                <CheckCircle2 size={15} className="text-emerald-700" /> Test Live SMS OTP Delivery
+              </h3>
+              <p className="text-xs text-slate-600">
+                Send a test OTP (123456) to verify your Fast2SMS API Key, route, and wallet balance:
+              </p>
+              <div className="flex flex-col sm:flex-row gap-2 max-w-md">
+                <input
+                  type="tel"
+                  value={testSmsPhone}
+                  onChange={(e) => setTestSmsPhone(e.target.value)}
+                  placeholder="8667038564"
+                  className="field bg-white text-xs flex-1"
+                />
+                <button
+                  type="button"
+                  disabled={testingSms || !testSmsPhone}
+                  onClick={handleTestSms}
+                  className="btn btn-primary bg-emerald-700 hover:bg-emerald-800 text-white font-bold text-xs px-4 py-2"
+                >
+                  {testingSms ? <Loader2 className="h-4 w-4 animate-spin" /> : "Send Test SMS"}
+                </button>
+              </div>
+              {smsTestResult && (
+                <div
+                  className={`p-3 rounded-lg text-xs font-semibold ${
+                    smsTestResult.success
+                      ? "bg-emerald-100 text-emerald-900 border border-emerald-300"
+                      : "bg-red-100 text-red-900 border border-red-300"
+                  }`}
+                >
+                  {smsTestResult.message}
+                </div>
+              )}
+            </div>
+          </div>
+
+          <div className="space-y-4">
+            <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs space-y-3">
+              <span className="inline-block px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 font-extrabold text-[10px] uppercase tracking-wide">
+                Fast2SMS Setup Checklist
+              </span>
+              <h3 className="font-extrabold text-slate-900 text-sm">Required on Fast2SMS:</h3>
+              <ol className="text-xs text-slate-600 space-y-2 list-decimal pl-4 leading-relaxed">
+                <li>Copy your key from Fast2SMS Dashboard -&gt; Dev API -&gt; API Authorization.</li>
+                <li>Quick SMS (`q`) &amp; OTP routes require minimum wallet balance (typically Rs. 100+) on Fast2SMS.</li>
+                <li>OTP Route (`otp`) also requires Website / App URL verification on Fast2SMS if enabled.</li>
+                <li>Keys saved here are stored in PostgreSQL so they also work in production deployments.</li>
               </ol>
             </div>
           </div>

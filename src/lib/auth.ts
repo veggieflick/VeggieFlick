@@ -76,18 +76,30 @@ export function hasPermission(role: AppRole, permission: string): boolean {
 
 const globalForAuthSecret = globalThis as typeof globalThis & {
   __veggieflickEphemeralSecret?: string;
+  __veggieflickWarnedMissingSecret?: boolean;
 };
 
 function secretKey(): Uint8Array {
-  let secret = process.env.SESSION_SECRET ?? process.env.SUPABASE_SERVICE_ROLE_KEY;
+  let secret =
+    process.env.SESSION_SECRET ??
+    process.env.SUPABASE_SERVICE_ROLE_KEY ??
+    process.env.NEXTAUTH_SECRET;
   if (!secret) {
-    if (process.env.NODE_ENV === "production") {
-      throw new Error("SESSION_SECRET environment variable must be configured in production.");
+    if (!globalForAuthSecret.__veggieflickWarnedMissingSecret) {
+      globalForAuthSecret.__veggieflickWarnedMissingSecret = true;
+      console.warn(
+        "SESSION_SECRET env var is not configured; using a deterministic fallback key derived from DATABASE_URL. Set SESSION_SECRET in your environment for dedicated key rotation."
+      );
     }
-    if (!globalForAuthSecret.__veggieflickEphemeralSecret) {
-      globalForAuthSecret.__veggieflickEphemeralSecret = randomBytes(32).toString("hex");
+    const seed = process.env.DATABASE_URL || process.env.ADMIN_PASSWORD;
+    if (seed) {
+      secret = createHmac("sha256", seed).update("vf-jwt-otp-v1").digest("hex");
+    } else {
+      if (!globalForAuthSecret.__veggieflickEphemeralSecret) {
+        globalForAuthSecret.__veggieflickEphemeralSecret = randomBytes(32).toString("hex");
+      }
+      secret = globalForAuthSecret.__veggieflickEphemeralSecret;
     }
-    secret = globalForAuthSecret.__veggieflickEphemeralSecret;
   }
   return new TextEncoder().encode(secret.padEnd(32, "0"));
 }

@@ -31,11 +31,19 @@ export async function getEmailConfig(): Promise<EmailConfig> {
     console.warn("Could not load email settings from db:", err);
   }
 
+  const preferred = settingsMap.email_provider;
   const resendApiKey = process.env.RESEND_API_KEY || settingsMap.resend_api_key || "";
   const brevoApiKey = process.env.BREVO_API_KEY || settingsMap.brevo_api_key || "";
   const smtpUser = process.env.SMTP_USER || settingsMap.smtp_user || process.env.EMAIL_USER || "";
   const smtpPass = process.env.SMTP_PASS || settingsMap.smtp_pass || process.env.EMAIL_PASS || "";
   const fromEmail = settingsMap.from_email || smtpUser || "login@veggieflick.in";
+
+  if (preferred === "gmail_smtp" && smtpUser && smtpPass) {
+    return { provider: "gmail_smtp", smtpUser, smtpPass, fromEmail };
+  }
+  if (preferred === "resend" && resendApiKey) {
+    return { provider: "resend", resendApiKey, fromEmail };
+  }
 
   if (resendApiKey) {
     return { provider: "resend", resendApiKey, fromEmail };
