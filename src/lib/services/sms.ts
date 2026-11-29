@@ -447,25 +447,42 @@ export async function verifyTwoFactorOtp(sessionId: string, otpCode: string): Pr
       cleanSessionId
     )}/${encodeURIComponent(cleanCode)}`;
 
-    const res = await fetch(endpoint, {
-      method: "GET",
-      cache: "no-store",
-      signal: AbortSignal.timeout(TWOFACTOR_TIMEOUT_MS),
-    });
-
-    const rawText = await res.text();
+    let res: Response;
     let json: { Status?: unknown; Details?: unknown } | null = null;
-    try {
-      json = JSON.parse(rawText);
-    } catch {
+    let status = "";
+    let details = "";
+
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      res = await fetch(endpoint, {
+        method: "GET",
+        cache: "no-store",
+        signal: AbortSignal.timeout(TWOFACTOR_TIMEOUT_MS),
+      });
+
+      const rawText = await res.text();
       json = null;
-    }
+      try {
+        json = JSON.parse(rawText);
+      } catch {
+        json = null;
+      }
 
-    const status = typeof json?.Status === "string" ? json.Status.trim() : "";
-    const details = typeof json?.Details === "string" ? json.Details.trim() : "";
+      status = typeof json?.Status === "string" ? json.Status.trim() : "";
+      details = typeof json?.Details === "string" ? json.Details.trim() : "";
 
-    if (res.ok && status === "Success" && details === "OTP Matched") {
-      return { status: "matched" };
+      if (res.ok && status === "Success" && details === "OTP Matched") {
+        return { status: "matched" };
+      }
+
+      const lowerCheck = details.toLowerCase();
+      const maybePropagationLag =
+        lowerCheck.includes("no entry exists") || lowerCheck.includes("invalid api / sessionid");
+
+      if (attempt === 0 && maybePropagationLag) {
+        await new Promise((resolve) => setTimeout(resolve, 600));
+        continue;
+      }
+      break;
     }
 
     const lower = details.toLowerCase();
@@ -482,7 +499,7 @@ export async function verifyTwoFactorOtp(sessionId: string, otpCode: string): Pr
     }
 
     if (lower.includes("invalid api key")) {
-      console.error("2Factor VERIFY rejected API credentials (status:", res.status, ")");
+      console.error("2Factor VERIFY rejected API credentials (status:", res!.status, ")");
       return {
         status: "error",
         error: "SMS authentication service is temporarily unavailable. Please try again later.",
@@ -496,7 +513,7 @@ export async function verifyTwoFactorOtp(sessionId: string, otpCode: string): Pr
       };
     }
 
-    console.warn("2Factor VERIFY unexpected upstream response:", { httpStatus: res.status });
+    console.warn("2Factor VERIFY unexpected upstream response:", { httpStatus: res!.status });
     return {
       status: "error",
       error: "Could not verify OTP with SMS gateway right now. Please try again.",
