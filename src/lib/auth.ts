@@ -1,5 +1,5 @@
 import { cookies } from "next/headers";
-import { randomBytes, randomInt, scryptSync, timingSafeEqual, createHmac } from "node:crypto";
+import { randomBytes, randomInt, scryptSync, timingSafeEqual, createHmac, createCipheriv, createDecipheriv, createHash } from "node:crypto";
 import { SignJWT, jwtVerify } from "jose";
 import { db } from "@/db";
 import { profiles } from "@/db/schema";
@@ -373,6 +373,33 @@ export function checkOtpInMemory(phone: string, code: string): boolean {
     return true;
   }
   return false;
+}
+
+function otpSealKey(): Buffer {
+  return createHash("sha256").update(secretKey()).update("vf-otp-session-seal-v1").digest();
+}
+
+export function sealOtpSession(sessionId: string): string {
+  const iv = randomBytes(12);
+  const cipher = createCipheriv("aes-256-gcm", otpSealKey(), iv);
+  const encrypted = Buffer.concat([cipher.update(sessionId, "utf8"), cipher.final()]);
+  const tag = cipher.getAuthTag();
+  return `tf_v1:${iv.toString("hex")}:${tag.toString("hex")}:${encrypted.toString("hex")}`;
+}
+
+export function unsealOtpSession(sealed: string): string | null {
+  try {
+    if (!sealed.startsWith("tf_v1:")) return null;
+    const parts = sealed.split(":");
+    if (parts.length !== 4) return null;
+    const [, ivHex, tagHex, dataHex] = parts;
+    const decipher = createDecipheriv("aes-256-gcm", otpSealKey(), Buffer.from(ivHex, "hex"));
+    decipher.setAuthTag(Buffer.from(tagHex, "hex"));
+    const decrypted = Buffer.concat([decipher.update(Buffer.from(dataHex, "hex")), decipher.final()]);
+    return decrypted.toString("utf8") || null;
+  } catch {
+    return null;
+  }
 }
 
 export async function loadProfile(profileId: string) {

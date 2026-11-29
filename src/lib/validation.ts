@@ -3,31 +3,37 @@ import { z } from "zod";
 export const phoneSchema = z
   .string()
   .trim()
-  .regex(/^[6-9]\d{9}$/, "Enter a valid 10 digit Indian mobile number");
+  .transform((val) => {
+    const digits = val.replace(/\D/g, "");
+    if (digits.length === 12 && digits.startsWith("91")) return digits.slice(2);
+    if (digits.length === 11 && digits.startsWith("0")) return digits.slice(1);
+    return digits;
+  })
+  .refine((val) => /^[6-9]\d{9}$/.test(val), "Enter a valid 10-digit Indian mobile number");
 
 export const uuidSchema = z.string().trim().min(1, "Invalid identifier");
 
-export const sendOtpSchema = z
-  .object({
-    phone: phoneSchema.optional(),
-    email: z.string().trim().email("Please enter a valid email address").optional(),
-    fullName: z.string().trim().min(2).max(80).optional(),
-  })
-  .refine((data) => Boolean(data.phone || data.email), {
-    message: "Either mobile number or email address is required",
-  });
+export const sendOtpSchema = z.object({
+  phone: phoneSchema,
+  email: z
+    .string()
+    .trim()
+    .optional()
+    .refine((v) => !v, "Email OTP is disabled. Please sign in with your Indian mobile number."),
+  fullName: z.string().trim().min(2).max(80).optional(),
+});
 
-export const verifyOtpSchema = z
-  .object({
-    phone: phoneSchema.optional(),
-    email: z.string().trim().email("Please enter a valid email address").optional(),
-    code: z.string().trim().regex(/^\d{6}$/, "OTP must be 6 digits"),
-    fullName: z.string().trim().min(2).max(80).optional(),
-    rememberMe: z.boolean().optional().default(false),
-  })
-  .refine((data) => Boolean(data.phone || data.email), {
-    message: "Either mobile number or email address is required",
-  });
+export const verifyOtpSchema = z.object({
+  phone: phoneSchema,
+  email: z
+    .string()
+    .trim()
+    .optional()
+    .refine((v) => !v, "Email OTP is disabled. Please sign in with your Indian mobile number."),
+  code: z.string().trim().regex(/^\d{6}$/, "OTP must be 6 digits"),
+  fullName: z.string().trim().min(2).max(80).optional(),
+  rememberMe: z.boolean().optional().default(false),
+});
 
 export const adminLoginSchema = z.object({
   email: z.string().trim().min(3, "Enter a valid username or email"),

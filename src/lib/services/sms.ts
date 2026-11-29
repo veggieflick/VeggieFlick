@@ -300,3 +300,220 @@ export async function sendSmsOtp(phone: string, code: string): Promise<SendSmsOt
       "Fast2SMS API key is not configured yet. Please add it in Admin Settings -> SMS & Fast2SMS OTP (or set FAST2SMS_API_KEY in environment).",
   };
 }
+
+/* -------------------------------------------------------------------------- */
+/* 2Factor.in AUTOGEN + VERIFY SMS OTP Integration (Server-Side Only)         */
+/* -------------------------------------------------------------------------- */
+
+const TWOFACTOR_TIMEOUT_MS = 10_000;
+
+export type TwoFactorSendResult = {
+  success: boolean;
+  sessionId?: string;
+  error?: string;
+  code?: "MISSING_CONFIG" | "INVALID_PHONE" | "GATEWAY_AUTH" | "TIMEOUT" | "UPSTREAM_ERROR";
+};
+
+export type TwoFactorVerifyResult = {
+  status: "matched" | "mismatch" | "expired" | "error";
+  error?: string;
+};
+
+function getTwoFactorApiKey(): string | undefined {
+  return cleanStr(process.env.TWOFACTOR_API_KEY);
+}
+
+function redactTwoFactorSecret(message: string, apiKey?: string): string {
+  let clean = message;
+  if (apiKey) {
+    clean = clean.split(apiKey).join("[REDACTED]");
+    clean = clean.split(encodeURIComponent(apiKey)).join("[REDACTED]");
+  }
+  return clean.replace(/\/API\/V1\/[^/]+/gi, "/API/V1/[REDACTED]");
+}
+
+function isTimeoutError(err: unknown): boolean {
+  return (
+    err instanceof Error &&
+    (err.name === "TimeoutError" || err.name === "AbortError" || err.message.toLowerCase().includes("aborted"))
+  );
+}
+
+export async function sendTwoFactorOtp(phone: string): Promise<TwoFactorSendResult> {
+  const cleanPhone = normalizePhoneForSms(phone);
+  if (!/^[6-9]\d{9}$/.test(cleanPhone)) {
+    return {
+      success: false,
+      code: "INVALID_PHONE",
+      error: "Please enter a valid 10-digit Indian mobile number.",
+    };
+  }
+
+  const apiKey = getTwoFactorApiKey();
+  if (!apiKey) {
+    return {
+      success: false,
+      code: "MISSING_CONFIG",
+      error: "SMS verification service is not configured on the server.",
+    };
+  }
+
+  try {
+    const endpoint = `https://2factor.in/API/V1/${encodeURIComponent(apiKey)}/SMS/+91${cleanPhone}/AUTOGEN`;
+    const res = await fetch(endpoint, {
+      method: "GET",
+      cache: "no-store",
+      signal: AbortSignal.timeout(TWOFACTOR_TIMEOUT_MS),
+    });
+
+    const rawText = await res.text();
+    let json: { Status?: unknown; Details?: unknown } | null = null;
+    try {
+      json = JSON.parse(rawText);
+    } catch {
+      json = null;
+    }
+
+    const status = typeof json?.Status === "string" ? json.Status.trim() : "";
+    const details = typeof json?.Details === "string" ? json.Details.trim() : "";
+
+    if (res.ok && status === "Success" && details) {
+      return {
+        success: true,
+        sessionId: details,
+      };
+    }
+
+    const lowerDetails = details.toLowerCase();
+    if (lowerDetails.includes("invalid api key")) {
+      console.error("2Factor AUTOGEN rejected API credentials (status:", res.status, ")");
+      return {
+        success: false,
+        code: "GATEWAY_AUTH",
+        error: "SMS authentication service is temporarily unavailable. Please contact support.",
+      };
+    }
+
+    const safeDetail = details
+      ? redactTwoFactorSecret(details, apiKey)
+      : `Unable to send OTP via SMS service (HTTP ${res.status}).`;
+
+    console.warn("2Factor AUTOGEN failed:", { status: res.status, detail: safeDetail });
+    return {
+      success: false,
+      code: "UPSTREAM_ERROR",
+      error: safeDetail,
+    };
+  } catch (err) {
+    if (isTimeoutError(err)) {
+      console.warn("2Factor AUTOGEN request timed out");
+      return {
+        success: false,
+        code: "TIMEOUT",
+        error: "SMS service timed out. Please try again in a moment.",
+      };
+    }
+    const safeMsg = err instanceof Error ? redactTwoFactorSecret(err.message, apiKey) : "Network error";
+    console.error("2Factor AUTOGEN network error:", safeMsg);
+    return {
+      success: false,
+      code: "UPSTREAM_ERROR",
+      error: "Unable to reach SMS service right now. Please try again shortly.",
+    };
+  }
+}
+
+export async function verifyTwoFactorOtp(sessionId: string, otpCode: string): Promise<TwoFactorVerifyResult> {
+  const cleanSessionId = sessionId.trim();
+  const cleanCode = otpCode.trim();
+
+  if (!cleanSessionId || !/^\d{4,8}$/.test(cleanCode)) {
+    return {
+      status: "mismatch",
+      error: "Invalid verification code format.",
+    };
+  }
+
+  const apiKey = getTwoFactorApiKey();
+  if (!apiKey) {
+    return {
+      status: "error",
+      error: "SMS verification service is not configured on the server.",
+    };
+  }
+
+  try {
+    const endpoint = `https://2factor.in/API/V1/${encodeURIComponent(apiKey)}/SMS/VERIFY/${encodeURIComponent(
+      cleanSessionId
+    )}/${encodeURIComponent(cleanCode)}`;
+
+    const res = await fetch(endpoint, {
+      method: "GET",
+      cache: "no-store",
+      signal: AbortSignal.timeout(TWOFACTOR_TIMEOUT_MS),
+    });
+
+    const rawText = await res.text();
+    let json: { Status?: unknown; Details?: unknown } | null = null;
+    try {
+      json = JSON.parse(rawText);
+    } catch {
+      json = null;
+    }
+
+    const status = typeof json?.Status === "string" ? json.Status.trim() : "";
+    const details = typeof json?.Details === "string" ? json.Details.trim() : "";
+
+    if (res.ok && status === "Success" && details === "OTP Matched") {
+      return { status: "matched" };
+    }
+
+    const lower = details.toLowerCase();
+    if (
+      lower.includes("expired") ||
+      lower.includes("no entry exists") ||
+      lower.includes("invalid api / sessionid") ||
+      lower.includes("already verified")
+    ) {
+      return {
+        status: "expired",
+        error: "Your OTP has expired or is no longer valid. Please request a new code.",
+      };
+    }
+
+    if (lower.includes("invalid api key")) {
+      console.error("2Factor VERIFY rejected API credentials (status:", res.status, ")");
+      return {
+        status: "error",
+        error: "SMS authentication service is temporarily unavailable. Please try again later.",
+      };
+    }
+
+    if (lower.includes("mismatch") || status === "Error") {
+      return {
+        status: "mismatch",
+        error: "Incorrect OTP code. Please check the SMS and try again.",
+      };
+    }
+
+    console.warn("2Factor VERIFY unexpected upstream response:", { httpStatus: res.status });
+    return {
+      status: "error",
+      error: "Could not verify OTP with SMS gateway right now. Please try again.",
+    };
+  } catch (err) {
+    if (isTimeoutError(err)) {
+      console.warn("2Factor VERIFY request timed out");
+      return {
+        status: "error",
+        error: "Verification request timed out. Please try again.",
+      };
+    }
+    const safeMsg = err instanceof Error ? redactTwoFactorSecret(err.message, apiKey) : "Network error";
+    console.error("2Factor VERIFY network error:", safeMsg);
+    return {
+      status: "error",
+      error: "Unable to verify OTP right now due to a network error. Please try again.",
+    };
+  }
+}
