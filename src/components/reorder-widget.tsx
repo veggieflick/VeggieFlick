@@ -34,15 +34,18 @@ export function ReorderWidget() {
     if (!user) return;
     fetch("/api/v1/orders?limit=1")
       .then((r) => r.json())
-      .then((json) => {
-        if (json.success && json.data?.orders?.length) {
-          const ord = json.data.orders[0];
+      .then(async (json) => {
+        const list = Array.isArray(json?.data) ? json.data : json?.data?.orders;
+        if (json.success && Array.isArray(list) && list.length > 0) {
+          const ord = list[0];
+          const detailRes = await fetch(`/api/v1/orders/${ord.id}`).then((r) => r.json()).catch(() => null);
+          const detail = detailRes?.success ? detailRes.data : ord;
           setLastOrder({
-            id: ord.id,
-            orderNumber: ord.orderNumber,
-            createdAt: ord.createdAt,
-            items: ord.items || [],
-            grandTotal: Number(ord.grandTotal),
+            id: detail.id,
+            orderNumber: detail.orderNumber,
+            createdAt: detail.createdAt,
+            items: detail.items || [],
+            grandTotal: Number(detail.grandTotal),
           });
         }
       })

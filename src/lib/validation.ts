@@ -63,6 +63,9 @@ export const addToCartSchema = z.object({
   productId: uuidSchema,
   variantId: uuidSchema,
   quantity: z.coerce.number().int().min(1).max(20).default(1),
+  customWeight: z.string().trim().max(40).optional(),
+  customPrice: z.coerce.number().min(0).max(100000).optional(),
+  customIngredients: z.array(z.string().trim().max(80)).max(30).optional(),
 });
 
 export const updateCartSchema = z.object({

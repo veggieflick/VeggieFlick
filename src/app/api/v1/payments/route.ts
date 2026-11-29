@@ -1,10 +1,10 @@
-import { createHmac } from "node:crypto";
+import { createHmac, timingSafeEqual } from "node:crypto";
 import { eq } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/db";
 import { orders, payments, orderTimeline, appSettings } from "@/db/schema";
 import { ApiError, handle, ok, parseBody } from "@/lib/api";
-import { requireUser } from "@/lib/auth";
+import { BACK_OFFICE_ROLES, requireUser } from "@/lib/auth";
 import { getOrderDetail } from "@/lib/services/order";
 import { toNumber } from "@/lib/utils";
 
@@ -50,6 +50,10 @@ export async function POST(request: Request) {
       order = detail;
     }
     if (!order) throw new ApiError("Order not found", 404, "ORDER_NOT_FOUND");
+    const isStaff = BACK_OFFICE_ROLES.includes(session.role);
+    if (!isStaff && order.profileId !== session.id) {
+      throw new ApiError("You do not have access to this order", 403, "FORBIDDEN");
+    }
     if (order.paymentStatus === "paid") throw new ApiError("Order is already paid", 409, "ALREADY_PAID");
 
     const amountPaise = Math.round(toNumber(order.grandTotal) * 100);
@@ -108,7 +112,7 @@ const verifySchema = z.object({
   orderId: z.string().trim().min(1),
   razorpayOrderId: z.string().min(4),
   razorpayPaymentId: z.string().min(4),
-  razorpaySignature: z.string().min(4).optional(),
+  razorpaySignature: z.string().min(4),
 });
 
 /** PUT /api/v1/payments — verify a gateway signature and mark the order paid. */
@@ -129,20 +133,29 @@ export async function PUT(request: Request) {
     }
     if (!order) throw new ApiError("Order not found", 404, "ORDER_NOT_FOUND");
 
+    const isStaff = BACK_OFFICE_ROLES.includes(session.role);
+    if (!isStaff && order.profileId !== session.id) {
+      throw new ApiError("You do not have access to this order", 403, "FORBIDDEN");
+    }
+
     const { keySecret: secret } = await getRazorpayCredentials();
-    if (secret && payload.razorpaySignature) {
-      const expected = createHmac("sha256", secret)
-        .update(`${payload.razorpayOrderId}|${payload.razorpayPaymentId}`)
-        .digest("hex");
-      if (expected !== payload.razorpaySignature) {
-        try {
-          await db
-            .update(payments)
-            .set({ paymentStatus: "failed", updatedAt: new Date() })
-            .where(eq(payments.orderId, order.id));
-        } catch {}
-        throw new ApiError("Payment signature verification failed", 400, "SIGNATURE_MISMATCH");
-      }
+    if (!secret) {
+      throw new ApiError("Razorpay secret is not configured on the server", 503, "GATEWAY_NOT_CONFIGURED");
+    }
+
+    const expected = createHmac("sha256", secret)
+      .update(`${payload.razorpayOrderId}|${payload.razorpayPaymentId}`)
+      .digest("hex");
+    const a = Buffer.from(expected);
+    const b = Buffer.from(payload.razorpaySignature);
+    if (a.length !== b.length || !timingSafeEqual(a, b)) {
+      try {
+        await db
+          .update(payments)
+          .set({ paymentStatus: "failed", updatedAt: new Date() })
+          .where(eq(payments.orderId, order.id));
+      } catch {}
+      throw new ApiError("Payment signature verification failed", 400, "SIGNATURE_MISMATCH");
     }
 
     try {

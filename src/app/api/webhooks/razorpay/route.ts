@@ -1,7 +1,7 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { eq } from "drizzle-orm";
 import { db } from "@/db";
-import { auditLogs, orderTimeline, orders, payments } from "@/db/schema";
+import { appSettings, auditLogs, orderTimeline, orders, payments } from "@/db/schema";
 import { fail, ok } from "@/lib/api";
 
 export const dynamic = "force-dynamic";
@@ -15,8 +15,28 @@ type RazorpayEvent = {
   };
 };
 
-function verifySignature(raw: string, signature: string | null): boolean {
-  const secret = process.env.RAZORPAY_WEBHOOK_SECRET ?? process.env.RAZORPAY_SECRET;
+async function getWebhookSecret(): Promise<string | null> {
+  const paymentConfig = (globalThis as any).__veggieflickPaymentConfig;
+  let secret =
+    process.env.RAZORPAY_WEBHOOK_SECRET ||
+    paymentConfig?.webhookSecret ||
+    process.env.RAZORPAY_SECRET ||
+    paymentConfig?.secret ||
+    "";
+
+  if (!secret) {
+    try {
+      const rows = await db.select().from(appSettings);
+      const map = new Map(rows.map((r) => [r.key, r.value]));
+      secret = map.get("razorpay_webhook_secret") || map.get("razorpay_secret") || "";
+    } catch {
+      // ignore
+    }
+  }
+  return secret || null;
+}
+
+function verifySignature(raw: string, signature: string | null, secret: string | null): boolean {
   if (!secret) return false;
   if (!signature) return false;
   const expected = createHmac("sha256", secret).update(raw).digest("hex");
@@ -28,8 +48,9 @@ function verifySignature(raw: string, signature: string | null): boolean {
 export async function POST(request: Request) {
   const raw = await request.text();
   const signature = request.headers.get("x-razorpay-signature");
+  const secret = await getWebhookSecret();
 
-  if (!verifySignature(raw, signature)) {
+  if (!verifySignature(raw, signature, secret)) {
     return fail("Invalid webhook signature", 401, "INVALID_SIGNATURE");
   }
 
@@ -59,7 +80,11 @@ export async function POST(request: Request) {
 
   await db
     .update(orders)
-    .set({ paymentStatus: paid ? "paid" : "failed", updatedAt: new Date() })
+    .set({
+      paymentStatus: paid ? "paid" : "failed",
+      ...(paid ? { orderStatus: "confirmed" } : {}),
+      updatedAt: new Date(),
+    })
     .where(eq(orders.id, internalOrderId));
 
   if (paid) {

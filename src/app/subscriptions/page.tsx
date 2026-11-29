@@ -27,20 +27,60 @@ export default function SubscriptionsPage() {
   const { user, userLoading, notify } = useApp();
   const [subs, setSubs] = useState<SubscriptionItem[]>([]);
   const [loading, setLoading] = useState(true);
+  const [subscribingName, setSubscribingName] = useState<string | null>(null);
 
   useEffect(() => {
     if (!userLoading && !user) router.replace("/login?redirect=/subscriptions");
   }, [user, userLoading, router]);
 
-  useEffect(() => {
-    if (!user) return;
+  const loadSubscriptions = () => {
     fetch("/api/v1/subscriptions")
       .then((r) => r.json())
       .then((json) => {
         if (json.success) setSubs(json.data.subscriptions as SubscriptionItem[]);
       })
       .finally(() => setLoading(false));
+  };
+
+  useEffect(() => {
+    if (!user) return;
+    loadSubscriptions();
   }, [user]);
+
+  async function handleSubscribe(item: (typeof SUGGESTED_SUBSCRIPTIONS)[number]) {
+    setSubscribingName(item.name);
+    try {
+      const prodRes = await fetch(`/api/v1/products?limit=4`);
+      const prodJson = await prodRes.json();
+      const catalogItems = Array.isArray(prodJson?.data) ? prodJson.data : [];
+      const firstProd = catalogItems[0];
+      if (!firstProd?.id || !firstProd?.variantId) {
+        notify("No active products found to attach subscription", "error");
+        return;
+      }
+      const res = await fetch("/api/v1/subscriptions", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          productId: firstProd.id,
+          variantId: firstProd.variantId,
+          frequency: item.frequency.toLowerCase().includes("daily") ? "daily" : "weekly",
+          deliverySlot: "06:00 - 08:00 AM",
+        }),
+      });
+      const json = await res.json();
+      if (json?.success) {
+        notify(`Subscribed to ${item.name} (${item.frequency})!`);
+        loadSubscriptions();
+      } else {
+        notify(json?.error?.message || "Could not create subscription", "error");
+      }
+    } catch {
+      notify("Network error creating subscription", "error");
+    } finally {
+      setSubscribingName(null);
+    }
+  }
 
   return (
     <div className="container-page py-6 md:py-10">
@@ -127,10 +167,11 @@ export default function SubscriptionsPage() {
                 </div>
                 <button
                   type="button"
-                  onClick={() => notify(`Subscribed to ${item.name} (${item.frequency})!`)}
-                  className="btn btn-primary btn-sm mt-4 font-bold text-xs shadow-sm"
+                  disabled={subscribingName === item.name}
+                  onClick={() => void handleSubscribe(item)}
+                  className="btn btn-primary btn-sm mt-4 font-bold text-xs shadow-sm disabled:opacity-50"
                 >
-                  Subscribe Now
+                  {subscribingName === item.name ? "Activating..." : "Subscribe Now"}
                 </button>
               </div>
             ))}

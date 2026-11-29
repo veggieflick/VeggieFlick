@@ -4,30 +4,47 @@ import { createContext, useContext, useEffect, useState, type ReactNode } from "
 
 type StoreStatusContextType = {
   isStoreOpen: boolean;
+  announcementText: string;
+  announcementActive: boolean;
   toggleStoreStatus: () => void;
   setStoreOpen: (open: boolean) => void;
 };
 
 const StoreStatusContext = createContext<StoreStatusContextType>({
   isStoreOpen: true,
+  announcementText: "",
+  announcementActive: false,
   toggleStoreStatus: () => {},
   setStoreOpen: () => {},
 });
 
 export function StoreStatusProvider({ children }: { children: ReactNode }) {
-  const [isStoreOpen, setIsStoreOpen] = useState<boolean>(() => {
-    if (typeof window !== "undefined") {
-      try {
-        const saved = localStorage.getItem("veggieflick_store_status");
-        if (saved !== null) {
-          return saved === "open";
+  const [isStoreOpen, setIsStoreOpen] = useState<boolean>(true);
+  const [announcementText, setAnnouncementText] = useState<string>("");
+  const [announcementActive, setAnnouncementActive] = useState<boolean>(false);
+
+  useEffect(() => {
+    let active = true;
+    fetch("/api/v1/store/status", { cache: "no-store" })
+      .then((r) => r.json())
+      .then((json) => {
+        if (active && json?.success && json.data) {
+          if (typeof json.data.isStoreOpen === "boolean") {
+            setIsStoreOpen(json.data.isStoreOpen);
+          }
+          if (typeof json.data.announcementText === "string") {
+            setAnnouncementText(json.data.announcementText);
+          }
+          if (typeof json.data.announcementActive === "boolean") {
+            setAnnouncementActive(json.data.announcementActive);
+          }
         }
-      } catch {
-        // Fallback
-      }
-    }
-    return true;
-  });
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, []);
 
   useEffect(() => {
     if (typeof document !== "undefined") {
@@ -35,31 +52,41 @@ export function StoreStatusProvider({ children }: { children: ReactNode }) {
     }
   }, [isStoreOpen]);
 
+  const persistStoreStatus = async (next: boolean) => {
+    try {
+      await fetch("/api/v1/admin/settings/store", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ key: "store_status", value: { isOpen: next } }),
+      });
+    } catch {
+      // ignore non-admin or offline errors
+    }
+  };
+
   const toggleStoreStatus = () => {
     setIsStoreOpen((prev) => {
       const next = !prev;
-      try {
-        localStorage.setItem("veggieflick_store_status", next ? "open" : "closed");
-      } catch {}
       if (typeof document !== "undefined") {
         document.body.classList.toggle("store-offline", !next);
       }
+      void persistStoreStatus(next);
       return next;
     });
   };
 
   const setStoreOpen = (open: boolean) => {
     setIsStoreOpen(open);
-    try {
-      localStorage.setItem("veggieflick_store_status", open ? "open" : "closed");
-    } catch {}
     if (typeof document !== "undefined") {
       document.body.classList.toggle("store-offline", !open);
     }
+    void persistStoreStatus(open);
   };
 
   return (
-    <StoreStatusContext.Provider value={{ isStoreOpen, toggleStoreStatus, setStoreOpen }}>
+    <StoreStatusContext.Provider
+      value={{ isStoreOpen, announcementText, announcementActive, toggleStoreStatus, setStoreOpen }}
+    >
       {children}
     </StoreStatusContext.Provider>
   );

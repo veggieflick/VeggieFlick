@@ -1,6 +1,6 @@
 import { desc, eq } from "drizzle-orm";
 import { db } from "@/db";
-import { addresses } from "@/db/schema";
+import { addresses, appSettings } from "@/db/schema";
 import { handle, ok, parseBody } from "@/lib/api";
 import { ensureValidProfileUuid, requireUser } from "@/lib/auth";
 import { getCartSummary } from "@/lib/services/cart";
@@ -31,9 +31,23 @@ export async function GET() {
       listDeliverySlots(),
     ]);
 
+    let rainSurgeExtra = 0;
+    try {
+      const [row] = await db.select().from(appSettings).where(eq(appSettings.key, "delivery_config")).limit(1);
+      if (row?.value) {
+        const cfg = JSON.parse(row.value) as { isRainSurgeActive?: boolean; rainSurgeFee?: number };
+        if (cfg.isRainSurgeActive && Number(cfg.rainSurgeFee) > 0) {
+          rainSurgeExtra = Number(cfg.rainSurgeFee);
+        }
+      }
+    } catch {
+      // ignore
+    }
+
     return ok({
       cart,
       slots,
+      rainSurgeExtra,
       user: {
         id: profileId,
         name: session.name || "Customer",

@@ -22,7 +22,7 @@ export async function generateMetadata({ searchParams }: { searchParams: SearchP
 
   return {
     title: `${label} — Online Vegetable & Fruit Delivery in Chennai`,
-    description: `Buy ${label.toLowerCase()} online in Chennai from VeggieFlick. Harvested daily, delivered in your chosen slot within 25 km. Free delivery above ₹499.`,
+    description: `Buy ${label.toLowerCase()} online in Chennai from VeggieFlick. Harvested daily, delivered in your chosen slot within 25 km. Per-order delivery ₹30–₹100 by distance.`,
     alternates: { canonical: category ? `/shop?category=${category}` : "/shop" },
   };
 }

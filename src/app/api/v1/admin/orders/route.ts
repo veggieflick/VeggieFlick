@@ -122,13 +122,16 @@ export async function PATCH(request: Request) {
 
     try {
       updated = await updateOrderStatus(orderId, orderStatus, note);
-      await db.insert(auditLogs).values({
-        actorId: session.id,
-        action: "order.status.update",
-        entity: "order",
-        entityId: orderId,
-        metadata: { orderStatus, note: note ?? null },
-      });
+      await db
+        .insert(auditLogs)
+        .values({
+          actorId: /^[0-9a-f-]{36}$/i.test(session.id) ? session.id : null,
+          action: "order.status.update",
+          entity: "order",
+          entityId: orderId,
+          metadata: { orderStatus, note: note ?? null },
+        })
+        .catch(() => undefined);
     } catch (err) {
       console.warn("Update DB order status notice, updating memory store:", err);
       const memoryStore = globalForOrders.__veggieflickOrderStore;

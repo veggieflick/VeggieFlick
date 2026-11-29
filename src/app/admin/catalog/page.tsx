@@ -540,12 +540,8 @@ export default function AdminCatalogPage() {
                   ? products.length
                   : products.filter(
                       (p) =>
-                        p.categoryName.toLowerCase().trim() === cat.toLowerCase().trim() ||
-                        (cat === "Cut Vegetables" && (p.categoryName === "Cut Vegetables" || p.isCutVegetable)) ||
-                        (cat === "Fresh Vegetables" && (p.categoryName === "Vegetables Shopping" || p.categoryName === "Fresh Vegetables")) ||
-                        (cat === "Salad" && (p.categoryName === "Salad" || p.categoryName === "Salads")) ||
-                        (cat === "Fruits Cutting & Combo Pack" && (p.categoryName === "Fruits Cutting & Combo Pack" || p.categoryName === "Fresh Fruits")) ||
-                        (cat === "Recipe Combo Kits" && (p.categoryName === "Recipe Combo Kits" || p.categoryName === "Ready To Cook"))
+                        getCategoryDisplayName(p.categoryName) === cat ||
+                        p.categoryName.toLowerCase().trim() === cat.toLowerCase().trim()
                     ).length;
 
               return (

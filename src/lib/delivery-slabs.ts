@@ -1,6 +1,7 @@
 import { round2 } from "@/lib/utils";
 
-export const FREE_DELIVERY_MIN_ORDER = 499;
+/** Per-order delivery charge applies (no free delivery threshold). */
+export const FREE_DELIVERY_MIN_ORDER = 0;
 
 export const CHARGE_SLABS = [
   { upto: 5, charge: 30 },
@@ -21,32 +22,33 @@ export function calculateDeliveryAndPayable(params: {
   taxAmount?: number;
   distanceKm?: number | null;
   isFreeDeliveryCoupon?: boolean;
+  extraFee?: number;
 }) {
   const subtotal = round2(params.subtotal || 0);
   const discount = round2(params.discount || 0);
   const taxAmount = round2(params.taxAmount || 0);
+  const extraFee = round2(params.extraFee || 0);
 
   // If basket is empty
   if (subtotal <= 0) {
     return {
       deliveryCharge: 0,
       payableAmount: 0,
-      isFreeDelivery: true,
-      amountToFreeDelivery: FREE_DELIVERY_MIN_ORDER,
+      isFreeDelivery: false,
+      amountToFreeDelivery: 0,
     };
   }
 
-  // Free delivery threshold or coupon
-  const isFreeDelivery = subtotal >= FREE_DELIVERY_MIN_ORDER || Boolean(params.isFreeDeliveryCoupon);
+  // Only explicit free-delivery coupon waives delivery fee; otherwise per-order distance fee applies
+  const isFreeDelivery = Boolean(params.isFreeDeliveryCoupon);
   const distance = typeof params.distanceKm === "number" && params.distanceKm > 0 ? params.distanceKm : 6;
-  const deliveryCharge = isFreeDelivery ? 0 : deliveryChargeForDistance(distance);
+  const deliveryCharge = isFreeDelivery ? 0 : round2(deliveryChargeForDistance(distance) + extraFee);
   const payableAmount = round2(Math.max(0, subtotal - discount + deliveryCharge + taxAmount));
-  const amountToFreeDelivery = Math.max(0, FREE_DELIVERY_MIN_ORDER - subtotal);
 
   return {
     deliveryCharge,
     payableAmount,
     isFreeDelivery,
-    amountToFreeDelivery,
+    amountToFreeDelivery: 0,
   };
 }

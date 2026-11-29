@@ -52,7 +52,7 @@ export function SiteHeader() {
   const router = useRouter();
   const pathname = usePathname();
   const { cart, user, logout, setDrawerOpen } = useApp();
-  const { isStoreOpen } = useStoreStatus();
+  const { isStoreOpen, announcementText, announcementActive } = useStoreStatus();
   const { lang, setLang, t } = useLanguage();
 
   const [categories, setCategories] = useState<Category[]>([]);
@@ -135,10 +135,14 @@ export function SiteHeader() {
       <div className="border-b border-line/60 bg-gradient-to-r from-emerald-950 via-slate-900 to-teal-950 text-white">
         <div className="container-page flex h-10 items-center justify-between gap-3 text-xs overflow-x-auto scrollbar-hide">
           <div className="flex items-center gap-3 shrink-0">
-            {/* Per-Order Delivery Charge Notice */}
+            {/* Per-Order Delivery Charge Notice / Admin Announcement */}
             <div className="flex items-center gap-1.5 bg-amber-500/15 border border-amber-500/30 px-2.5 py-1 rounded-full text-[11px] font-bold text-amber-200">
               <Bike size={13} className="text-amber-400 shrink-0" />
-              <span>Per-Order Delivery: ₹30 – ₹100 by distance (No Free Delivery)</span>
+              <span>
+                {announcementActive && announcementText
+                  ? announcementText
+                  : "Per-Order Delivery: ₹30 – ₹100 by distance (No Free Delivery)"}
+              </span>
             </div>
           </div>
 

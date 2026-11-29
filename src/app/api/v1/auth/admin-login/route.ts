@@ -8,9 +8,9 @@ import { adminLoginSchema } from "@/lib/validation";
 export const dynamic = "force-dynamic";
 
 // Server-side Super Admin credentials (Configured via private environment variables)
-const SUPER_ADMIN_EMAIL = (process.env.ADMIN_EMAIL || "admin@veggieflick.in").toLowerCase().trim();
-const SUPER_ADMIN_USERNAME = (process.env.ADMIN_USERNAME || "admin").toLowerCase().trim();
-const SUPER_ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || "Admin@12345";
+const SUPER_ADMIN_EMAIL = (process.env.ADMIN_EMAIL || "").toLowerCase().trim();
+const SUPER_ADMIN_USERNAME = (process.env.ADMIN_USERNAME || "").toLowerCase().trim();
+const SUPER_ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || "";
 
 export async function POST(request: Request) {
   return handle(async () => {
@@ -70,9 +70,10 @@ export async function POST(request: Request) {
     }
 
     // 2. Server-side Super Admin authentication (Strictly private server-side check)
-    if (!sessionUser) {
+    if (!sessionUser && SUPER_ADMIN_PASSWORD && (SUPER_ADMIN_EMAIL || SUPER_ADMIN_USERNAME)) {
       const isSuperAdminMatch =
-        (cleanId === SUPER_ADMIN_EMAIL || cleanId === SUPER_ADMIN_USERNAME) &&
+        ((SUPER_ADMIN_EMAIL && cleanId === SUPER_ADMIN_EMAIL) ||
+          (SUPER_ADMIN_USERNAME && cleanId === SUPER_ADMIN_USERNAME)) &&
         password === SUPER_ADMIN_PASSWORD;
 
       if (isSuperAdminMatch) {
@@ -80,7 +81,7 @@ export async function POST(request: Request) {
           id: "super-admin-root",
           name: "Super Admin",
           phone: "9840532826",
-          email: SUPER_ADMIN_EMAIL,
+          email: SUPER_ADMIN_EMAIL || "admin@veggieflick.in",
           role: "super_admin",
         };
       }

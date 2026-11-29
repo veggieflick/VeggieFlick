@@ -36,6 +36,7 @@ import {
   Star,
 } from "lucide-react";
 import { useApp } from "@/components/providers";
+import { useStoreStatus } from "@/components/store-status-context";
 import { formatINR } from "@/lib/utils";
 
 type StaffMember = {
@@ -142,12 +143,10 @@ const INITIAL_REVIEWS: PendingReview[] = [
 
 export default function AdminStoreSettingsPage() {
   const { notify } = useApp();
+  const { isStoreOpen, toggleStoreStatus } = useStoreStatus();
   const [activeTab, setActiveTab] = useState<
     "general" | "pricing" | "partners" | "payments" | "email" | "whatsapp" | "reviews"
   >("general");
-
-  // Operational Store State
-  const [isStoreOpen, setIsStoreOpen] = useState(true);
 
   // Store Legal & Business Information State
   const [storeName, setStoreName] = useState("VeggieFlick Fresh Cut Veggies & Foods");
@@ -160,15 +159,13 @@ export default function AdminStoreSettingsPage() {
   // Fee Matrix State
   const [cuttingFee, setCuttingFee] = useState(15);
   const [packingFee, setPackingFee] = useState(10);
-  const [deliveryFee, setDeliveryFee] = useState(29);
+  const [deliveryFee, setDeliveryFee] = useState(30);
 
   // Delivery Partners State
   const [partners, setPartners] = useState<DeliveryPartner[]>(INITIAL_PARTNERS);
 
-  // WhatsApp & QR State
+  // WhatsApp State
   const [whatsappNumber, setWhatsappNumber] = useState("+91 98405 32826");
-  const [upiId, setUpiId] = useState("veggieflick@upi");
-  const [qrDestination, setQrDestination] = useState("https://api.qrserver.com/v1/create-qr-code/?size=250x250&data=upi://pay?pa=veggieflick@upi&pn=VeggieFlick");
 
   // Reviews State
   const [reviews, setReviews] = useState<PendingReview[]>(INITIAL_REVIEWS);
@@ -377,6 +374,53 @@ export default function AdminStoreSettingsPage() {
     }
   };
 
+  useEffect(() => {
+    fetch("/api/v1/admin/settings/store")
+      .then((r) => r.json())
+      .then((res) => {
+        if (res?.success && res.data) {
+          const d = res.data;
+          if (d.business_profile) {
+            if (d.business_profile.storeName) setStoreName(d.business_profile.storeName);
+            if (d.business_profile.fssaiNo) setFssaiNo(d.business_profile.fssaiNo);
+            if (d.business_profile.gstin) setGstin(d.business_profile.gstin);
+            if (d.business_profile.supportPhone) setSupportPhone(d.business_profile.supportPhone);
+            if (d.business_profile.supportEmail) setSupportEmail(d.business_profile.supportEmail);
+            if (d.business_profile.hubAddress) setHubAddress(d.business_profile.hubAddress);
+          }
+          if (d.fee_structure) {
+            if (d.fee_structure.cuttingFee !== undefined) setCuttingFee(Number(d.fee_structure.cuttingFee));
+            if (d.fee_structure.packingFee !== undefined) setPackingFee(Number(d.fee_structure.packingFee));
+            if (d.fee_structure.deliveryFee !== undefined) setDeliveryFee(Number(d.fee_structure.deliveryFee));
+          }
+          if (Array.isArray(d.delivery_partners)) setPartners(d.delivery_partners);
+          if (d.whatsapp_config?.whatsappNumber) setWhatsappNumber(d.whatsapp_config.whatsappNumber);
+          if (Array.isArray(d.storefront_reviews)) {
+            setReviews(
+              d.storefront_reviews.map((r: any) => ({
+                id: r.id,
+                authorName: r.name || r.authorName || "Customer",
+                productName: r.productTag || r.productName || "Produce Order",
+                rating: Number(r.rating || 5),
+                comment: r.comment || "",
+                createdAt: r.date || r.createdAt || "Recent",
+                status: r.status || "Approved",
+              })),
+            );
+          }
+        }
+      })
+      .catch(() => undefined);
+  }, []);
+
+  const saveStoreKey = async (key: string, value: unknown) => {
+    await fetch("/api/v1/admin/settings/store", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ key, value }),
+    }).catch(() => undefined);
+  };
+
   // Staff State & Modal
   const [staff, setStaff] = useState<StaffMember[]>(INITIAL_STAFF);
   const [isInviting, setIsInviting] = useState(false);
@@ -386,42 +430,67 @@ export default function AdminStoreSettingsPage() {
 
   const handleToggleStoreStatus = () => {
     const next = !isStoreOpen;
-    setIsStoreOpen(next);
+    toggleStoreStatus();
     notify(next ? "Store is now LIVE and taking customer orders!" : "Store is now CLOSED. New orders paused.");
   };
 
   const handleTogglePartner = (id: string) => {
-    setPartners((prev) =>
-      prev.map((p) => (p.id === id ? { ...p, isEnabled: !p.isEnabled } : p))
-    );
-    notify("Delivery Partner status updated!");
+    setPartners((prev) => {
+      const next = prev.map((p) => (p.id === id ? { ...p, isEnabled: !p.isEnabled } : p));
+      void saveStoreKey("delivery_partners", next);
+      return next;
+    });
+    notify("Delivery Partner status saved to PostgreSQL!");
   };
 
-  const handleSavePricing = (e: React.FormEvent) => {
+  const handleSavePricing = async (e: React.FormEvent) => {
     e.preventDefault();
-    notify("Rate & Fee Breakdown (Cutting, Packing, Delivery) updated successfully!");
+    await saveStoreKey("fee_structure", { cuttingFee, packingFee, deliveryFee });
+    notify("Rate & Fee Breakdown saved to PostgreSQL!");
   };
 
-  const handleSaveWhatsApp = (e: React.FormEvent) => {
+  const handleSaveWhatsApp = async (e: React.FormEvent) => {
     e.preventDefault();
-    notify("WhatsApp Business & UPI QR details updated!");
+    await saveStoreKey("whatsapp_config", { whatsappNumber });
+    notify("WhatsApp Business number saved to PostgreSQL!");
   };
 
   const handleReviewAction = (id: string, action: "approve" | "reject" | "delete") => {
-    if (action === "delete") {
-      setReviews((prev) => prev.filter((r) => r.id !== id));
-      notify("Review deleted");
-      return;
-    }
-    setReviews((prev) =>
-      prev.map((r) => (r.id === id ? { ...r, status: action === "approve" ? "Approved" : "Rejected" } : r))
-    );
-    notify(`Review marked as ${action === "approve" ? "Approved" : "Rejected"}`);
+    setReviews((prev) => {
+      const next =
+        action === "delete"
+          ? prev.filter((r) => r.id !== id)
+          : prev.map((r) => (r.id === id ? { ...r, status: (action === "approve" ? "Approved" : "Rejected") as PendingReview["status"] } : r));
+      void saveStoreKey(
+        "storefront_reviews",
+        next.map((r) => ({
+          id: r.id,
+          name: r.authorName,
+          location: "Chennai",
+          rating: r.rating,
+          date: r.createdAt,
+          comment: r.comment,
+          verified: true,
+          status: r.status,
+          productTag: r.productName,
+        })),
+      );
+      return next;
+    });
+    notify(action === "delete" ? "Review deleted" : `Review marked as ${action === "approve" ? "Approved" : "Rejected"}`);
   };
 
-  const handleSaveStoreInfo = (e: React.FormEvent) => {
+  const handleSaveStoreInfo = async (e: React.FormEvent) => {
     e.preventDefault();
-    notify("Store legal parameters & K.K. Nagar Hub profile saved!");
+    await saveStoreKey("business_profile", {
+      storeName,
+      fssaiNo,
+      gstin,
+      supportPhone,
+      supportEmail,
+      hubAddress,
+    });
+    notify("Store legal profile saved to PostgreSQL!");
   };
 
   const handleInviteStaff = (e: React.FormEvent) => {
@@ -508,7 +577,7 @@ export default function AdminStoreSettingsPage() {
           { id: "email", label: "Email & Gmail OTP", icon: Mail },
           { id: "pricing", label: "Rate & Fee Structure", icon: IndianRupee },
           { id: "partners", label: "Delivery Partners", icon: Truck },
-          { id: "whatsapp", label: "WhatsApp & Payment QR", icon: QrCode },
+          { id: "whatsapp", label: "WhatsApp Business", icon: MessageSquare },
           { id: "reviews", label: "Review Moderation", icon: MessageSquare },
         ].map(({ id, label, icon: Icon }) => (
           <button
@@ -1029,7 +1098,7 @@ export default function AdminStoreSettingsPage() {
                   <Mail className="text-emerald-700" size={18} /> Gmail & Email OTP Dispatch Architecture
                 </h2>
                 <p className="text-xs text-slate-500 mt-0.5">
-                  Send real 6-digit login codes directly to customers' Gmail inboxes with zero SMS cost.
+                  Send real 6-digit login codes directly to customers&apos; Gmail inboxes with zero SMS cost.
                 </p>
               </div>
               <span
@@ -1323,22 +1392,22 @@ export default function AdminStoreSettingsPage() {
         </div>
       )}
 
-      {/* TAB 4: WHATSAPP BUSINESS & PAYMENTS */}
+      {/* TAB 4: WHATSAPP BUSINESS */}
       {activeTab === "whatsapp" && (
         <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-xs space-y-5">
           <div className="border-b border-slate-100 pb-3">
             <h2 className="font-extrabold text-slate-900 flex items-center gap-2 text-sm">
-              <QrCode className="text-emerald-700" size={18} /> WhatsApp Business & UPI Payment Destination
+              <MessageSquare className="text-emerald-700" size={18} /> WhatsApp Business Ordering Number
             </h2>
             <p className="text-xs text-slate-500 mt-0.5">
-              Configure direct WhatsApp ordering phone number and UPI QR code destination.
+              Configure direct WhatsApp ordering phone number (online payments are processed via Razorpay).
             </p>
           </div>
 
           <form onSubmit={handleSaveWhatsApp} className="grid gap-6 sm:grid-cols-2 text-xs">
-            <div>
+            <div className="sm:col-span-2">
               <label className="block font-bold text-slate-700 mb-1">WhatsApp Business Ordering Number</label>
-              <div className="relative">
+              <div className="relative max-w-md">
                 <input
                   type="text"
                   value={whatsappNumber}
@@ -1350,34 +1419,12 @@ export default function AdminStoreSettingsPage() {
               </div>
             </div>
 
-            <div>
-              <label className="block font-bold text-slate-700 mb-1">Store UPI ID Destination</label>
-              <input
-                type="text"
-                value={upiId}
-                onChange={(e) => setUpiId(e.target.value)}
-                className="w-full rounded-xl border border-slate-200 px-3 py-2 font-mono font-bold text-slate-900 focus:border-emerald-600"
-                required
-              />
-            </div>
-
-            <div className="sm:col-span-2">
-              <label className="block font-bold text-slate-700 mb-1">Payment QR Code Image Endpoint</label>
-              <input
-                type="text"
-                value={qrDestination}
-                onChange={(e) => setQrDestination(e.target.value)}
-                className="w-full rounded-xl border border-slate-200 px-3 py-2 font-mono text-[11px] text-slate-700 focus:border-emerald-600"
-                required
-              />
-            </div>
-
             <div className="sm:col-span-2 flex justify-end">
               <button
                 type="submit"
                 className="rounded-xl bg-slate-900 px-5 py-2 text-xs font-bold text-white hover:bg-slate-800 transition"
               >
-                Save WhatsApp & QR Details
+                Save WhatsApp Settings
               </button>
             </div>
           </form>

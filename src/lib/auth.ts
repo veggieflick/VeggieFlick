@@ -74,11 +74,21 @@ export function hasPermission(role: AppRole, permission: string): boolean {
   });
 }
 
+const globalForAuthSecret = globalThis as typeof globalThis & {
+  __veggieflickEphemeralSecret?: string;
+};
+
 function secretKey(): Uint8Array {
-  const secret =
-    process.env.SESSION_SECRET ??
-    process.env.SUPABASE_SERVICE_ROLE_KEY ??
-    "veggieflick-production-fallback-session-secret-key-32ch";
+  let secret = process.env.SESSION_SECRET ?? process.env.SUPABASE_SERVICE_ROLE_KEY;
+  if (!secret) {
+    if (process.env.NODE_ENV === "production") {
+      throw new Error("SESSION_SECRET environment variable must be configured in production.");
+    }
+    if (!globalForAuthSecret.__veggieflickEphemeralSecret) {
+      globalForAuthSecret.__veggieflickEphemeralSecret = randomBytes(32).toString("hex");
+    }
+    secret = globalForAuthSecret.__veggieflickEphemeralSecret;
+  }
   return new TextEncoder().encode(secret.padEnd(32, "0"));
 }
 

@@ -2,6 +2,7 @@ import { and, desc, eq, sql, count } from "drizzle-orm";
 import { db } from "@/db";
 import {
   addresses,
+  appSettings,
   cartItems,
   carts,
   coupons,
@@ -293,16 +294,58 @@ export async function placeOrder(profileId: string, input: PlaceOrderInput) {
       }
 
       const { discount, freeDelivery: couponFreeDelivery } = computeDiscount(couponRow, subtotal);
-      const freeDelivery = subtotal >= FREE_DELIVERY_MIN_ORDER || couponFreeDelivery;
-      const deliveryCharge = freeDelivery ? 0 : deliveryChargeForDistance(distanceKm);
+      const freeDelivery = couponFreeDelivery;
+
+      let rainSurgeExtra = 0;
+      try {
+        const [deliveryCfgRow] = await tx
+          .select()
+          .from(appSettings)
+          .where(eq(appSettings.key, "delivery_config"))
+          .limit(1);
+        if (deliveryCfgRow?.value) {
+          const cfg = JSON.parse(deliveryCfgRow.value) as { isRainSurgeActive?: boolean; rainSurgeFee?: number };
+          if (cfg.isRainSurgeActive && Number(cfg.rainSurgeFee) > 0) {
+            rainSurgeExtra = Number(cfg.rainSurgeFee);
+          }
+        }
+      } catch {
+        // ignore invalid json
+      }
+
+      const deliveryCharge = freeDelivery ? 0 : round2(deliveryChargeForDistance(distanceKm) + rainSurgeExtra);
       const grandTotal = round2(Math.max(0, subtotal - discount + deliveryCharge + taxAmount));
 
-      const isPrepaid = input.paymentMethod !== "cod";
+      const isCod = input.paymentMethod === "cod";
+      const isWallet = input.paymentMethod === "wallet";
+      const isPrepaid = !isCod && !isWallet;
+
+      if (isWallet) {
+        const [walletRow] = await tx
+          .select()
+          .from(wallets)
+          .where(eq(wallets.profileId, targetProfileId))
+          .for("update")
+          .limit(1);
+        const currentBal = toNumber(walletRow?.balance ?? 0);
+        if (!walletRow || currentBal < grandTotal) {
+          throw new ApiError(
+            `Insufficient wallet balance (available ₹${currentBal.toFixed(2)}, required ₹${grandTotal.toFixed(2)})`,
+            409,
+            "INSUFFICIENT_WALLET",
+          );
+        }
+        await tx
+          .update(wallets)
+          .set({ balance: sql`${wallets.balance} - ${String(grandTotal)}`, updatedAt: new Date() })
+          .where(eq(wallets.id, walletRow.id));
+      }
+
       const [order] = await tx
         .insert(orders)
         .values({
           orderNumber: generateOrderNumber(),
-          profileId,
+          profileId: targetProfileId,
           addressId: address.id,
           deliverySlotId: slot.id,
           couponId: couponRow?.id ?? null,
@@ -321,12 +364,29 @@ export async function placeOrder(profileId: string, input: PlaceOrderInput) {
           deliveryCharge: String(deliveryCharge),
           taxAmount: String(taxAmount),
           grandTotal: String(grandTotal),
-          paymentStatus: "pending",
-          orderStatus: "placed",
+          paymentStatus: isWallet ? "paid" : "pending",
+          orderStatus: isWallet ? "confirmed" : "placed",
           deliveryOtp: generateDeliveryOtp(),
           notes: input.notes ?? null,
         })
         .returning();
+
+      if (isWallet) {
+        const [walletRow] = await tx
+          .select({ id: wallets.id })
+          .from(wallets)
+          .where(eq(wallets.profileId, targetProfileId))
+          .limit(1);
+        if (walletRow) {
+          await tx.insert(walletTransactions).values({
+            walletId: walletRow.id,
+            amount: String(grandTotal),
+            type: "debit",
+            narration: `Paid for order ${order.orderNumber}`,
+            referenceOrderId: order.id,
+          });
+        }
+      }
 
       await tx.insert(orderItems).values(
         lines.map((line) => ({
@@ -355,20 +415,24 @@ export async function placeOrder(profileId: string, input: PlaceOrderInput) {
 
       await tx.insert(payments).values({
         orderId: order.id,
-        paymentGateway: isPrepaid ? "razorpay" : "cash",
+        paymentGateway: isWallet ? "wallet" : isPrepaid ? "razorpay" : "cash",
         paymentMethod: input.paymentMethod,
-        transactionId: isPrepaid ? `pay_${order.orderNumber.toLowerCase()}` : null,
-        razorpayOrderId: isPrepaid ? `order_${order.orderNumber.toLowerCase()}` : null,
+        transactionId: isWallet ? `wal_${order.orderNumber.toLowerCase()}` : null,
+        razorpayOrderId: null,
         idempotencyKey: input.idempotencyKey ?? `${order.id}-init`,
-        paymentStatus: "pending",
-        paidAmount: "0",
-        paidAt: null,
+        paymentStatus: isWallet ? "paid" : "pending",
+        paidAmount: isWallet ? String(grandTotal) : "0",
+        paidAt: isWallet ? new Date() : null,
       });
 
       await tx.insert(orderTimeline).values({
         orderId: order.id,
-        status: "placed",
-        note: isPrepaid ? "Order placed. Awaiting Razorpay payment." : "Order placed with Cash on Delivery.",
+        status: isWallet ? "confirmed" : "placed",
+        note: isWallet
+          ? "Order placed and paid via VeggieFlick Wallet."
+          : isPrepaid
+            ? "Order placed. Awaiting Razorpay payment."
+            : "Order placed with Cash on Delivery.",
       });
 
       if (couponRow) {
@@ -387,7 +451,7 @@ export async function placeOrder(profileId: string, input: PlaceOrderInput) {
       await tx
         .update(profiles)
         .set({ loyaltyPoints: sql`${profiles.loyaltyPoints} + ${earnedPoints}` })
-        .where(eq(profiles.id, profileId));
+        .where(eq(profiles.id, targetProfileId));
 
       await tx.delete(cartItems).where(eq(cartItems.cartId, cart.id));
       await tx
@@ -403,8 +467,8 @@ export async function placeOrder(profileId: string, input: PlaceOrderInput) {
         .where(eq(carts.id, cart.id));
 
       await tx.insert(notifications).values({
-        profileId,
-        title: `Order ${order.orderNumber} confirmed`,
+        profileId: targetProfileId,
+        title: `Order ${order.orderNumber} ${isWallet ? "confirmed" : "placed"}`,
         message: `We received your order of ₹${grandTotal.toFixed(2)}. Delivery slot: ${slot.slotName}.`,
         notificationType: "order",
       });
@@ -876,6 +940,30 @@ export async function updateOrderStatus(
 
     if ((status === "cancelled" || status === "returned") && order.orderStatus !== "cancelled" && order.orderStatus !== "returned") {
       await restoreStock(tx, orderId);
+      if (order.paymentStatus === "paid") {
+        let [wallet] = await tx.select().from(wallets).where(eq(wallets.profileId, order.profileId)).limit(1);
+        if (!wallet) {
+          [wallet] = await tx.insert(wallets).values({ profileId: order.profileId, balance: "0" }).returning();
+        }
+        await tx
+          .update(wallets)
+          .set({
+            balance: sql`${wallets.balance} + ${order.grandTotal}`,
+            updatedAt: new Date(),
+          })
+          .where(eq(wallets.id, wallet.id));
+        await tx.insert(walletTransactions).values({
+          walletId: wallet.id,
+          amount: order.grandTotal,
+          type: "credit",
+          narration: `Refund for order ${order.orderNumber}`,
+          referenceOrderId: order.id,
+        });
+        await tx
+          .update(payments)
+          .set({ paymentStatus: "refunded", updatedAt: new Date() })
+          .where(eq(payments.orderId, orderId));
+      }
     }
 
     if (status === "delivered") {

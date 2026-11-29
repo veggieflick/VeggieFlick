@@ -10,8 +10,6 @@ import {
   MapPin,
   Truck,
   Navigation,
-  QrCode,
-  Copy,
   Check,
   Calendar,
   Sparkles,
@@ -19,12 +17,12 @@ import {
   Smartphone,
   Building2,
   Lock,
-  ArrowRight,
-  ExternalLink,
+  Wallet,
 } from "lucide-react";
 import { useApp } from "@/components/providers";
-import { formatINR, round2 } from "@/lib/utils";
-import { calculateDeliveryAndPayable, deliveryChargeForDistance, FREE_DELIVERY_MIN_ORDER } from "@/lib/delivery-slabs";
+import { useStoreStatus } from "@/components/store-status-context";
+import { formatINR } from "@/lib/utils";
+import { calculateDeliveryAndPayable } from "@/lib/delivery-slabs";
 import { Breadcrumb, EmptyState } from "@/components/ui/primitives";
 
 /* ------------------------------------------------------------------ */
@@ -178,38 +176,31 @@ const EMPTY_FORM = {
 
 export default function CheckoutPage() {
   const router = useRouter();
-  const { cart, user, userLoading, refreshCart, notify } = useApp();
+  const { cart, user, userLoading, refreshCart, refreshUser, notify } = useApp();
+  const { isStoreOpen } = useStoreStatus();
 
   const [addresses, setAddresses] = useState<Address[]>([]);
   const [slots, setSlots] = useState<Slot[]>([]);
   const [addressId, setAddressId] = useState<string | null>(null);
   const [slotId, setSlotId] = useState<string | null>(null);
+  const [rainSurgeExtra, setRainSurgeExtra] = useState(0);
 
   const selectedAddress = useMemo(
     () => addresses.find((address) => address.id === addressId) ?? null,
     [addresses, addressId],
   );
 
-  // Dedicated Payment State
-  const [paymentMode, setPaymentMode] = useState<"razorpay" | "direct_upi" | "cod">("razorpay");
-  const [razorpaySubMethod, setRazorpaySubMethod] = useState<"upi" | "card" | "qr" | "netbanking">("upi");
+  // Dedicated Payment State (Razorpay Gateway + COD + Wallet)
+  const [paymentMode, setPaymentMode] = useState<"razorpay" | "cod" | "wallet">("razorpay");
+  const [razorpaySubMethod, setRazorpaySubMethod] = useState<"upi" | "card" | "netbanking">("upi");
   const [selectedUpiApp, setSelectedUpiApp] = useState<"gpay" | "phonepe" | "paytm" | "any">("gpay");
   const [selectedBank, setSelectedBank] = useState<string>("HDFC");
-
-  // Credit / Debit Card Interactive Form
-  const [cardForm, setCardForm] = useState({
-    number: "",
-    name: "",
-    expiry: "",
-    cvv: "",
-  });
 
   const [notes, setNotes] = useState("");
   const [form, setForm] = useState(EMPTY_FORM);
   const [showForm, setShowForm] = useState(false);
   const [busy, setBusy] = useState(false);
   const [locating, setLocating] = useState(false);
-  const [copiedUpi, setCopiedUpi] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [idempotencyKey] = useState(() => `vf-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`);
 
@@ -219,18 +210,18 @@ export default function CheckoutPage() {
       discount: cart.totals.discount,
       taxAmount: cart.totals.taxAmount,
       distanceKm: selectedAddress?.distanceKm,
-      isFreeDeliveryCoupon: cart.totals.deliveryCharge === 0 && cart.totals.discount > 0,
+      isFreeDeliveryCoupon: cart.totals.deliveryCharge === 0 && cart.totals.discount > 0 && Boolean(cart.totals.couponCode),
+      extraFee: rainSurgeExtra,
     });
-  }, [cart.totals.subtotal, cart.totals.discount, cart.totals.taxAmount, cart.totals.deliveryCharge, selectedAddress?.distanceKm]);
-
-  // Deep Link URI for mobile UPI apps
-  const upiDeepLink = useMemo(() => {
-    return `upi://pay?pa=9840532826@okaxis&pn=VeggieFlick&am=${payableAmount.toFixed(2)}&cu=INR&tn=VeggieFlick-Order`;
-  }, [payableAmount]);
-
-  const upiQrUrl = useMemo(() => {
-    return `https://api.qrserver.com/v1/create-qr-code/?size=220x220&data=${encodeURIComponent(upiDeepLink)}`;
-  }, [upiDeepLink]);
+  }, [
+    cart.totals.subtotal,
+    cart.totals.discount,
+    cart.totals.taxAmount,
+    cart.totals.deliveryCharge,
+    cart.totals.couponCode,
+    selectedAddress?.distanceKm,
+    rainSurgeExtra,
+  ]);
 
   const loadContext = useCallback(async () => {
     try {
@@ -239,6 +230,7 @@ export default function CheckoutPage() {
       if (!json.success) return;
       const list = (json.data?.addresses as Address[]) || [];
       setAddresses(list);
+      setRainSurgeExtra(Number(json.data?.rainSurgeExtra ?? 0));
 
       const availableSlots = (json.data?.slots as Slot[]) || [];
       setSlots(availableSlots);
@@ -281,35 +273,6 @@ export default function CheckoutPage() {
     return () => clearTimeout(timer);
   }, [user, loadContext]);
 
-
-  // Card Format Helpers
-  function handleCardNumberChange(val: string) {
-    const digits = val.replace(/\D/g, "").slice(0, 16);
-    const formatted = digits.replace(/(\d{4})(?=\d)/g, "$1 ");
-    setCardForm((prev) => ({ ...prev, number: formatted }));
-  }
-
-  function handleCardExpiryChange(val: string) {
-    const digits = val.replace(/\D/g, "").slice(0, 4);
-    let formatted = digits;
-    if (digits.length >= 3) {
-      formatted = `${digits.slice(0, 2)}/${digits.slice(2)}`;
-    }
-    setCardForm((prev) => ({ ...prev, expiry: formatted }));
-  }
-
-  function handleCardCvvChange(val: string) {
-    const digits = val.replace(/\D/g, "").slice(0, 4);
-    setCardForm((prev) => ({ ...prev, cvv: digits }));
-  }
-
-  const detectedCardBrand = useMemo(() => {
-    const clean = cardForm.number.replace(/\D/g, "");
-    if (/^4/.test(clean)) return "visa";
-    if (/^(5[1-5]|2[2-7])/.test(clean)) return "mastercard";
-    if (/^(60|65|81|82|508)/.test(clean)) return "rupay";
-    return "generic";
-  }, [cardForm.number]);
 
   // GPS Live Location Fetch
   async function handleUseLiveLocation() {
@@ -354,15 +317,6 @@ export default function CheckoutPage() {
     );
   }
 
-  function copyUpiId() {
-    if (typeof navigator !== "undefined" && navigator.clipboard) {
-      navigator.clipboard.writeText("9840532826@okaxis");
-      setCopiedUpi(true);
-      setTimeout(() => setCopiedUpi(false), 2000);
-      notify("UPI ID copied: 9840532826@okaxis");
-    }
-  }
-
   async function saveAddress(event?: React.FormEvent): Promise<string | null> {
     if (event) event.preventDefault();
     setBusy(true);
@@ -387,10 +341,8 @@ export default function CheckoutPage() {
       return newId;
     } catch {
       setBusy(false);
-      const fallbackId = `addr-${Date.now()}`;
-      setAddressId(fallbackId);
-      setShowForm(false);
-      return fallbackId;
+      setError("Network error saving address");
+      return null;
     }
   }
 
@@ -408,6 +360,10 @@ export default function CheckoutPage() {
   }
 
   async function placeOrder() {
+    if (!isStoreOpen) {
+      setError("Store is currently offline. Ordering is paused.");
+      return;
+    }
     let activeAddressId = addressId;
 
     // If no address selected but user filled form, auto-save first
@@ -428,9 +384,11 @@ export default function CheckoutPage() {
     const activeSlotId = slotId || slots[0]?.id || "slot-next-day-early";
 
     // Determine final payment method for backend
-    let activeMethod: "cod" | "upi" | "card" | "netbanking" = "upi";
+    let activeMethod: "cod" | "upi" | "card" | "netbanking" | "wallet" = "upi";
     if (paymentMode === "cod") {
       activeMethod = "cod";
+    } else if (paymentMode === "wallet") {
+      activeMethod = "wallet";
     } else if (razorpaySubMethod === "card") {
       activeMethod = "card";
     } else if (razorpaySubMethod === "netbanking") {
@@ -468,15 +426,15 @@ export default function CheckoutPage() {
         return;
       }
 
-      // Direct UPI Flow (Zero gateway issues, direct to official UPI 9840532826@okaxis)
-      if (paymentMode === "direct_upi") {
-        await refreshCart();
-        notify(`Order ${json.data.orderNumber} placed! Please complete UPI payment to 9840532826@okaxis`);
-        router.push(`/orders/${json.data.orderId}?placed=1&direct_upi=1`);
+      // Wallet Flow
+      if (activeMethod === "wallet") {
+        await Promise.all([refreshCart(), refreshUser()]);
+        notify(`Order ${json.data.orderNumber} paid via VeggieFlick Wallet!`);
+        router.push(`/orders/${json.data.orderId}?placed=1`);
         return;
       }
 
-      // Prepaid Razorpay Flow (UPI / Card / Netbanking / QR)
+      // Prepaid Razorpay Flow (UPI / Card / Netbanking)
       const payRes = await fetch("/api/v1/payments", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -500,7 +458,7 @@ export default function CheckoutPage() {
           description: `Order #${json.data.orderNumber} - Fresh Veggies & Salads`,
           order_id: payJson.data.razorpayOrderId,
           prefill: {
-            name: cardForm.name || form.contactName || user?.fullName || "Customer",
+            name: form.contactName || user?.fullName || "Customer",
             contact: form.contactPhone || user?.phone || "9840532826",
             email: user?.email || "customer@veggieflick.in",
             method: activeMethod,
@@ -571,15 +529,16 @@ export default function CheckoutPage() {
         const rzp = new (window as any).Razorpay(options);
         rzp.on("payment.failed", function (failResponse: any) {
           setBusy(false);
-          setError((failResponse.error?.description || "Payment was not completed.") + " You can pay directly via Direct UPI (9840532826@okaxis) or select Cash on Delivery below.");
+          setError((failResponse.error?.description || "Payment was not completed.") + " Please retry with Razorpay or choose Cash on Delivery.");
         });
         rzp.open();
         return;
       }
 
-      // Fallback if Razorpay API keys are not yet configured in admin panel
+      // If Razorpay keys are not configured yet on server
+      setBusy(false);
       await refreshCart();
-      notify(`Order ${json.data.orderNumber} placed successfully!`);
+      notify(`Order ${json.data.orderNumber} placed! Razorpay keys are not yet configured — complete payment from Orders once enabled.`, "error");
       router.push(`/orders/${json.data.orderId}?placed=1`);
     } catch (err: any) {
       setBusy(false);
@@ -589,9 +548,10 @@ export default function CheckoutPage() {
 
   // Get dynamic button label based on payment method chosen
   function getCtaButtonText() {
+    if (!isStoreOpen) return "Store Offline — Ordering Paused";
     if (busy) return "Processing Order…";
     if (paymentMode === "cod") return `Place Order (Cash on Delivery) • ${formatINR(payableAmount)}`;
-    if (paymentMode === "direct_upi") return `Place Order via Direct UPI • ${formatINR(payableAmount)}`;
+    if (paymentMode === "wallet") return `Pay ${formatINR(payableAmount)} from Wallet`;
     if (razorpaySubMethod === "upi") {
       if (selectedUpiApp === "gpay") return `Pay ${formatINR(payableAmount)} via Google Pay (Razorpay)`;
       if (selectedUpiApp === "phonepe") return `Pay ${formatINR(payableAmount)} via PhonePe (Razorpay)`;
@@ -600,9 +560,6 @@ export default function CheckoutPage() {
     }
     if (razorpaySubMethod === "card") {
       return `Pay ${formatINR(payableAmount)} via Card (Razorpay)`;
-    }
-    if (razorpaySubMethod === "qr") {
-      return `Confirm & Pay ${formatINR(payableAmount)} with QR (Razorpay)`;
     }
     if (razorpaySubMethod === "netbanking") {
       return `Pay ${formatINR(payableAmount)} via Net Banking (Razorpay)`;
@@ -912,7 +869,7 @@ export default function CheckoutPage() {
               </p>
             </div>
 
-            {/* Primary Payment Mode Selection (3 Distinct Options) */}
+            {/* Primary Payment Mode Selection (Razorpay Gateway, Wallet, COD) */}
             <div className="grid gap-3 sm:grid-cols-3 mb-5">
               {/* Option 1: Razorpay Gateway */}
               <div
@@ -937,7 +894,7 @@ export default function CheckoutPage() {
                   />
                 </div>
                 <p className="text-[11px] text-slate-600 mt-1.5 leading-relaxed">
-                  UPI, GPay, PhonePe, Cards & Net Banking via Razorpay.
+                  UPI (GPay, PhonePe, Paytm, QR), Cards & Net Banking via Razorpay.
                 </p>
                 <div className="mt-2.5 flex items-center gap-1">
                   <span className="rounded bg-emerald-100 px-2 py-0.5 text-[10px] font-bold text-emerald-800">
@@ -946,34 +903,34 @@ export default function CheckoutPage() {
                 </div>
               </div>
 
-              {/* Option 2: Direct UPI QR / App Transfer */}
+              {/* Option 2: VeggieFlick Wallet */}
               <div
-                onClick={() => { setPaymentMode("direct_upi"); setError(null); }}
+                onClick={() => { setPaymentMode("wallet"); setError(null); }}
                 className={`cursor-pointer rounded-2xl border-2 p-4 transition-all ${
-                  paymentMode === "direct_upi"
+                  paymentMode === "wallet"
                     ? "border-emerald-600 bg-emerald-50/60 ring-2 ring-emerald-500/20 shadow-xs"
                     : "border-slate-200 bg-white hover:border-slate-300"
                 }`}
               >
                 <div className="flex items-center justify-between">
                   <span className="font-extrabold text-sm text-slate-900 flex items-center gap-1.5">
-                    <QrCode className="h-4 w-4 text-emerald-700" />
-                    <span>Direct UPI & QR</span>
+                    <Wallet className="h-4 w-4 text-emerald-700" />
+                    <span>VeggieFlick Wallet</span>
                   </span>
                   <input
                     type="radio"
                     name="paymentMode"
                     className="h-4 w-4 accent-emerald-600"
-                    checked={paymentMode === "direct_upi"}
-                    onChange={() => { setPaymentMode("direct_upi"); setError(null); }}
+                    checked={paymentMode === "wallet"}
+                    onChange={() => { setPaymentMode("wallet"); setError(null); }}
                   />
                 </div>
                 <p className="text-[11px] text-slate-600 mt-1.5 leading-relaxed">
-                  Scan QR or Pay to <strong>9840532826@okaxis</strong>. Zero gateway issues.
+                  Available balance: <strong>{formatINR(user?.walletBalance ?? 0, true)}</strong>
                 </p>
                 <div className="mt-2.5 flex items-center gap-1">
                   <span className="rounded bg-emerald-100 px-2 py-0.5 text-[10px] font-bold text-emerald-800">
-                    100% Reliable
+                    Instant Pay
                   </span>
                 </div>
               </div>
@@ -1001,7 +958,7 @@ export default function CheckoutPage() {
                   />
                 </div>
                 <p className="text-[11px] text-slate-600 mt-1.5 leading-relaxed">
-                  Pay cash or UPI at delivery doorstep. No advance payment required.
+                  Pay cash at delivery doorstep. No advance payment required.
                 </p>
                 <div className="mt-2.5 flex items-center gap-1">
                   <span className="rounded bg-slate-100 px-2 py-0.5 text-[10px] font-bold text-slate-700">
@@ -1011,60 +968,20 @@ export default function CheckoutPage() {
               </div>
             </div>
 
-            {/* Direct UPI Content Panel */}
-            {paymentMode === "direct_upi" && (
-              <div className="rounded-2xl border-2 border-emerald-500/50 bg-linear-to-b from-emerald-50/60 to-white p-5 text-center mb-5 animate-in fade-in duration-200">
-                <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-700 text-white text-xs font-bold shadow-xs">
-                  <QrCode className="h-3.5 w-3.5" /> Direct UPI Transfer • {formatINR(payableAmount, true)}
-                </span>
-                <p className="text-xs text-slate-600 mt-2">
-                  Scan using <strong>Google Pay, PhonePe, Paytm, BHIM</strong> or any UPI App
+            {/* Wallet Content Panel */}
+            {paymentMode === "wallet" && (
+              <div className="rounded-2xl border-2 border-emerald-200 bg-emerald-50/40 p-5 text-center mb-5">
+                <Wallet className="h-8 w-8 text-emerald-700 mx-auto mb-2" />
+                <h4 className="font-extrabold text-sm text-slate-900">Pay with VeggieFlick Wallet</h4>
+                <p className="text-xs text-slate-600 mt-1 max-w-md mx-auto">
+                  Current Balance: <strong>{formatINR(user?.walletBalance ?? 0, true)}</strong> · Order Payable:{" "}
+                  <strong>{formatINR(payableAmount, true)}</strong>
                 </p>
-
-                <div className="flex flex-col sm:flex-row items-center justify-center gap-5 my-4">
-                  <div className="bg-white p-3 rounded-2xl border-2 border-emerald-500 shadow-md">
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img
-                      src={upiQrUrl}
-                      alt="VeggieFlick UPI Payment QR"
-                      width={180}
-                      height={180}
-                      className="rounded-lg"
-                    />
-                    <span className="block text-[10px] font-bold text-slate-500 mt-1.5">
-                      Exact Amount: {formatINR(payableAmount, true)}
-                    </span>
-                  </div>
-
-                  <div className="grid gap-2.5 text-left max-w-xs">
-                    <div className="text-xs text-slate-700">
-                      <strong>VeggieFlick Official UPI ID:</strong>
-                      <div className="mt-1 flex items-center gap-2 bg-white px-3 py-2 rounded-lg border border-slate-300 font-mono font-bold text-slate-900 shadow-2xs">
-                        <span>9840532826@okaxis</span>
-                        <button
-                          type="button"
-                          onClick={copyUpiId}
-                          className="ml-auto text-emerald-700 hover:text-emerald-900 p-1"
-                          title="Copy UPI ID"
-                        >
-                          {copiedUpi ? <Check className="h-4 w-4 text-emerald-600" /> : <Copy className="h-4 w-4" />}
-                        </button>
-                      </div>
-                    </div>
-
-                    <div className="text-xs text-slate-600">
-                      <span>Merchant Name: </span>
-                      <strong className="text-slate-900">VeggieFlick</strong>
-                    </div>
-
-                    <a
-                      href={upiDeepLink}
-                      className="btn btn-outline border-emerald-600 text-emerald-800 font-bold text-xs py-2 px-3 text-center"
-                    >
-                      Open UPI App on Phone
-                    </a>
-                  </div>
-                </div>
+                {Number(user?.walletBalance ?? 0) < payableAmount && (
+                  <p className="mt-2 text-xs font-bold text-rose-700">
+                    Insufficient wallet balance. Please choose Razorpay Gateway or Cash on Delivery.
+                  </p>
+                )}
               </div>
             )}
 
@@ -1074,7 +991,7 @@ export default function CheckoutPage() {
                 <Truck className="h-8 w-8 text-emerald-700 mx-auto mb-2" />
                 <h4 className="font-extrabold text-sm text-slate-900">Cash on Delivery Confirmed</h4>
                 <p className="text-xs text-slate-600 mt-1 max-w-md mx-auto">
-                  You can pay <strong>{formatINR(payableAmount, true)}</strong> using Cash or UPI to the delivery executive when your fresh produce arrives at your doorstep tomorrow morning.
+                  You can pay <strong>{formatINR(payableAmount, true)}</strong> using Cash to the delivery executive when your fresh produce arrives at your doorstep.
                 </p>
               </div>
             )}
@@ -1091,8 +1008,8 @@ export default function CheckoutPage() {
                   </span>
                 </div>
 
-                {/* Sub-Tabs / Pills: UPI, Card, QR Code, Net Banking */}
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 mb-4">
+                {/* Sub-Tabs / Pills: UPI, Card, Net Banking */}
+                <div className="grid grid-cols-3 gap-2 mb-4">
                   <button
                     type="button"
                     onClick={() => setRazorpaySubMethod("upi")}
@@ -1103,7 +1020,7 @@ export default function CheckoutPage() {
                     }`}
                   >
                     <Smartphone className="h-4 w-4" />
-                    <span>UPI & Apps</span>
+                    <span>UPI & QR (Razorpay)</span>
                   </button>
 
                   <button
@@ -1121,19 +1038,6 @@ export default function CheckoutPage() {
 
                   <button
                     type="button"
-                    onClick={() => setRazorpaySubMethod("qr")}
-                    className={`flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-xl font-bold text-xs transition-all ${
-                      razorpaySubMethod === "qr"
-                        ? "bg-emerald-600 text-white shadow-md shadow-emerald-700/20"
-                        : "bg-slate-100 text-slate-700 hover:bg-slate-200"
-                    }`}
-                  >
-                    <QrCode className="h-4 w-4" />
-                    <span>Scan UPI QR</span>
-                  </button>
-
-                  <button
-                    type="button"
                     onClick={() => setRazorpaySubMethod("netbanking")}
                     className={`flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-xl font-bold text-xs transition-all ${
                       razorpaySubMethod === "netbanking"
@@ -1146,11 +1050,11 @@ export default function CheckoutPage() {
                   </button>
                 </div>
 
-                {/* TAB 1: UPI & Instant Apps (Google Pay, PhonePe, Paytm, BHIM) */}
+                {/* TAB 1: UPI & Instant Apps (via Razorpay) */}
                 {razorpaySubMethod === "upi" && (
                   <div className="space-y-4">
                     <p className="text-xs text-slate-600 font-medium">
-                      Select your preferred UPI app below to pay directly or connect via Razorpay:
+                      Choose your preferred UPI app — clicking Pay opens Razorpay&apos;s verified UPI & QR checkout:
                     </p>
 
                     <div className="grid gap-2.5 sm:grid-cols-2">
@@ -1169,7 +1073,7 @@ export default function CheckoutPage() {
                           </div>
                           <div>
                             <span className="font-extrabold text-sm text-slate-900 block">Google Pay (GPay)</span>
-                            <span className="text-[11px] text-slate-500 block">Instant pay via Google Pay</span>
+                            <span className="text-[11px] text-slate-500 block">Via Razorpay UPI</span>
                           </div>
                         </div>
                         {selectedUpiApp === "gpay" && (
@@ -1194,7 +1098,7 @@ export default function CheckoutPage() {
                           </div>
                           <div>
                             <span className="font-extrabold text-sm text-slate-900 block">PhonePe</span>
-                            <span className="text-[11px] text-slate-500 block">Direct UPI Intent</span>
+                            <span className="text-[11px] text-slate-500 block">Via Razorpay UPI</span>
                           </div>
                         </div>
                         {selectedUpiApp === "phonepe" && (
@@ -1219,7 +1123,7 @@ export default function CheckoutPage() {
                           </div>
                           <div>
                             <span className="font-extrabold text-sm text-slate-900 block">Paytm UPI</span>
-                            <span className="text-[11px] text-slate-500 block">Paytm Wallet & UPI</span>
+                            <span className="text-[11px] text-slate-500 block">Via Razorpay UPI</span>
                           </div>
                         </div>
                         {selectedUpiApp === "paytm" && (
@@ -1243,8 +1147,8 @@ export default function CheckoutPage() {
                             <BhimUpiIcon className="h-6 w-14" />
                           </div>
                           <div>
-                            <span className="font-extrabold text-sm text-slate-900 block">BHIM / Any UPI</span>
-                            <span className="text-[11px] text-slate-500 block">CRED, Amazon Pay, etc.</span>
+                            <span className="font-extrabold text-sm text-slate-900 block">BHIM / Razorpay QR</span>
+                            <span className="text-[11px] text-slate-500 block">Any UPI ID or Scan QR</span>
                           </div>
                         </div>
                         {selectedUpiApp === "any" && (
@@ -1254,216 +1158,38 @@ export default function CheckoutPage() {
                         )}
                       </div>
                     </div>
-
-                    {/* Direct Mobile Launch Action Pathway */}
-                    <div className="rounded-xl border border-emerald-300 bg-emerald-50/50 p-4">
-                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                        <div>
-                          <span className="text-xs font-bold text-emerald-950 flex items-center gap-1.5">
-                            <Sparkles className="h-4 w-4 text-emerald-600" />
-                            Direct {selectedUpiApp === "gpay" ? "Google Pay" : selectedUpiApp === "phonepe" ? "PhonePe" : selectedUpiApp === "paytm" ? "Paytm" : "UPI"} Mobile Intent
-                          </span>
-                          <p className="text-[11px] text-slate-600 mt-0.5">
-                            Clicking the button below on mobile opens your app with <strong>₹{payableAmount.toFixed(2)}</strong> prefilled automatically.
-                          </p>
-                        </div>
-
-                        <a
-                          href={upiDeepLink}
-                          className="btn btn-primary bg-emerald-700 hover:bg-emerald-600 text-white font-bold text-xs px-4 py-2.5 inline-flex items-center justify-center gap-1.5 shrink-0 shadow-sm"
-                        >
-                          <ExternalLink className="h-3.5 w-3.5" />
-                          <span>Open {selectedUpiApp === "gpay" ? "Google Pay" : selectedUpiApp === "phonepe" ? "PhonePe" : "UPI App"}</span>
-                        </a>
-                      </div>
-                    </div>
                   </div>
                 )}
 
-                {/* TAB 2: Credit / Debit Card Interactive Form */}
+                {/* TAB 2: Credit / Debit Card Info (Processed inside Razorpay) */}
                 {razorpaySubMethod === "card" && (
                   <div className="space-y-4">
-                    {/* Live Virtual Card Preview */}
-                    <div className="relative overflow-hidden rounded-2xl bg-gradient-to-tr from-slate-900 via-slate-800 to-emerald-900 p-5 text-white shadow-xl max-w-md mx-auto">
-                      <div className="flex items-center justify-between">
-                        <div className="flex items-center gap-1.5 text-xs font-bold tracking-widest text-emerald-400">
-                          <Lock className="h-3.5 w-3.5" />
-                          <span>VEGGIEFLICK SECURE</span>
-                        </div>
+                    <div className="rounded-xl border border-slate-200 bg-slate-50 p-4 flex flex-wrap items-center justify-between gap-3">
+                      <div className="flex items-center gap-3">
+                        <Lock className="h-5 w-5 text-emerald-700 shrink-0" />
                         <div>
-                          {detectedCardBrand === "visa" && <VisaIcon className="h-6 w-10" />}
-                          {detectedCardBrand === "mastercard" && <MastercardIcon className="h-6 w-10" />}
-                          {detectedCardBrand === "rupay" && <RuPayIcon className="h-6 w-10" />}
-                          {detectedCardBrand === "generic" && <CreditCard className="h-6 w-8 text-slate-400" />}
+                          <p className="text-xs font-extrabold text-slate-900">
+                            Enter Card Securely in Razorpay Popup
+                          </p>
+                          <p className="text-[11px] text-slate-600 mt-0.5">
+                            PCI-DSS Level 1 encrypted checkout with Visa, Mastercard & RuPay 3D-Secure OTP.
+                          </p>
                         </div>
                       </div>
-
-                      {/* EMV Chip */}
-                      <div className="my-3 h-7 w-9 rounded-md bg-amber-300/80 border border-amber-200/50 shadow-inner flex items-center justify-center">
-                        <div className="h-4 w-6 border border-amber-600/40 rounded-sm" />
-                      </div>
-
-                      {/* Card Number */}
-                      <div className="font-mono text-lg tracking-wider text-slate-100 font-bold">
-                        {cardForm.number || "•••• •••• •••• ••••"}
-                      </div>
-
-                      <div className="mt-4 flex items-center justify-between text-xs">
-                        <div>
-                          <span className="text-[9px] uppercase tracking-wider text-slate-400 block font-semibold">
-                            Card Holder
-                          </span>
-                          <span className="font-semibold text-slate-200 uppercase truncate max-w-[160px] block">
-                            {cardForm.name || "CUSTOMER NAME"}
-                          </span>
-                        </div>
-                        <div className="text-right">
-                          <span className="text-[9px] uppercase tracking-wider text-slate-400 block font-semibold">
-                            Expires
-                          </span>
-                          <span className="font-mono font-semibold text-slate-200">
-                            {cardForm.expiry || "MM/YY"}
-                          </span>
-                        </div>
-                      </div>
-                    </div>
-
-                    {/* Card Input Form */}
-                    <div className="grid gap-3 sm:grid-cols-2 pt-2">
-                      <label className="grid gap-1 sm:col-span-2">
-                        <span className="text-xs font-semibold text-slate-700 flex items-center justify-between">
-                          <span>Card Number (கார்டு எண்) *</span>
-                          <span className="text-[10px] text-slate-400">16 digits</span>
-                        </span>
-                        <div className="relative">
-                          <input
-                            type="text"
-                            maxLength={19}
-                            value={cardForm.number}
-                            onChange={(e) => handleCardNumberChange(e.target.value)}
-                            placeholder="4532 1234 5678 9012"
-                            className="field bg-white font-mono pr-12 text-sm"
-                          />
-                          <div className="absolute right-3 top-1/2 -translate-y-1/2">
-                            {detectedCardBrand === "visa" && <VisaIcon className="h-4 w-7" />}
-                            {detectedCardBrand === "mastercard" && <MastercardIcon className="h-4 w-7" />}
-                            {detectedCardBrand === "rupay" && <RuPayIcon className="h-4 w-7" />}
-                            {detectedCardBrand === "generic" && <CreditCard className="h-4 w-4 text-slate-400" />}
-                          </div>
-                        </div>
-                      </label>
-
-                      <label className="grid gap-1 sm:col-span-2">
-                        <span className="text-xs font-semibold text-slate-700">Cardholder Name (கார்டு வைத்திருப்பவர் பெயர்) *</span>
-                        <input
-                          type="text"
-                          value={cardForm.name}
-                          onChange={(e) => setCardForm({ ...cardForm, name: e.target.value })}
-                          placeholder="SURJITH THANGAVEL"
-                          className="field bg-white uppercase text-sm"
-                        />
-                      </label>
-
-                      <label className="grid gap-1">
-                        <span className="text-xs font-semibold text-slate-700">Expiry (MM/YY) *</span>
-                        <input
-                          type="text"
-                          maxLength={5}
-                          value={cardForm.expiry}
-                          onChange={(e) => handleCardExpiryChange(e.target.value)}
-                          placeholder="12/28"
-                          className="field bg-white font-mono text-sm"
-                        />
-                      </label>
-
-                      <label className="grid gap-1">
-                        <span className="text-xs font-semibold text-slate-700 flex items-center justify-between">
-                          <span>CVV / CVC *</span>
-                          <span className="text-[10px] text-slate-400">3 or 4 digits</span>
-                        </span>
-                        <input
-                          type="password"
-                          maxLength={4}
-                          value={cardForm.cvv}
-                          onChange={(e) => handleCardCvvChange(e.target.value)}
-                          placeholder="•••"
-                          className="field bg-white font-mono text-sm"
-                        />
-                      </label>
-                    </div>
-
-                    <div className="flex items-center gap-2 rounded-lg bg-slate-50 border border-slate-200 p-2.5 text-[11px] text-slate-600">
-                      <ShieldCheck className="h-4 w-4 text-emerald-600 shrink-0" />
-                      <span>
-                        Card processed via Razorpay PCI-DSS Level 1 compliant gateway. You will enter your bank 3D-Secure OTP to authorize payment.
-                      </span>
-                    </div>
-                  </div>
-                )}
-
-                {/* TAB 3: Scan UPI QR Code */}
-                {razorpaySubMethod === "qr" && (
-                  <div className="rounded-2xl border border-emerald-300 bg-linear-to-b from-emerald-50/70 to-white p-5 text-center">
-                    <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-600 text-white text-xs font-bold shadow-xs">
-                      <QrCode className="h-3.5 w-3.5" /> Scan & Pay {formatINR(payableAmount, true)}
-                    </span>
-                    <p className="text-xs text-slate-600 mt-1.5">
-                      Scan using <strong>Google Pay, PhonePe, Paytm, BHIM</strong> or any banking app
-                    </p>
-
-                    <div className="flex flex-col sm:flex-row items-center justify-center gap-5 my-4">
-                      {/* Dynamic Live QR Code with exact Cart Amount */}
-                      <div className="bg-white p-3 rounded-2xl border-2 border-emerald-500 shadow-md">
-                        {/* eslint-disable-next-line @next/next/no-img-element */}
-                        <img
-                          src={upiQrUrl}
-                          alt="VeggieFlick UPI Payment QR"
-                          width={180}
-                          height={180}
-                          className="rounded-lg"
-                        />
-                        <span className="block text-[10px] font-bold text-slate-500 mt-1.5">
-                          Amount: {formatINR(payableAmount, true)}
-                        </span>
-                      </div>
-
-                      <div className="grid gap-2 text-left">
-                        <div className="text-xs text-slate-700">
-                          <strong>VeggieFlick Official UPI ID:</strong>
-                          <div className="mt-1 flex items-center gap-2 bg-white px-3 py-2 rounded-lg border border-slate-300 font-mono font-bold text-slate-900">
-                            <span>9840532826@okaxis</span>
-                            <button
-                              type="button"
-                              onClick={copyUpiId}
-                              className="ml-auto text-emerald-700 hover:text-emerald-900 p-1"
-                              title="Copy UPI ID"
-                            >
-                              {copiedUpi ? <Check className="h-4 w-4 text-emerald-600" /> : <Copy className="h-4 w-4" />}
-                            </button>
-                          </div>
-                        </div>
-
-                        <div className="text-xs text-slate-600">
-                          <span>Merchant Name: </span>
-                          <strong className="text-slate-900">VeggieFlick Chennai</strong>
-                        </div>
-
-                        <a
-                          href={upiDeepLink}
-                          className="btn btn-outline border-emerald-600 text-emerald-800 font-bold text-xs py-2 px-3 mt-1 text-center"
-                        >
-                          Open UPI App on Mobile
-                        </a>
+                      <div className="flex items-center gap-1.5">
+                        <VisaIcon className="h-5 w-8" />
+                        <MastercardIcon className="h-5 w-8" />
+                        <RuPayIcon className="h-5 w-8" />
                       </div>
                     </div>
                   </div>
                 )}
 
-                {/* TAB 4: Net Banking */}
+                {/* TAB 3: Net Banking */}
                 {razorpaySubMethod === "netbanking" && (
                   <div className="space-y-3">
                     <p className="text-xs text-slate-600 font-medium">
-                      Select your bank from popular options or choose from list:
+                      Select your preferred bank (completed securely in Razorpay):
                     </p>
                     <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
                       {POPULAR_BANKS.map((b) => (
@@ -1557,8 +1283,8 @@ export default function CheckoutPage() {
             <button
               type="button"
               onClick={() => void placeOrder()}
-              disabled={busy}
-              className="btn btn-primary bg-emerald-600 hover:bg-emerald-500 text-white font-extrabold mt-4 w-full py-3.5 text-sm sm:text-base shadow-lg shadow-emerald-900/30 transition-transform active:scale-98 flex items-center justify-center gap-2"
+              disabled={busy || !isStoreOpen}
+              className="btn btn-primary bg-emerald-600 hover:bg-emerald-500 text-white font-extrabold mt-4 w-full py-3.5 text-sm sm:text-base shadow-lg shadow-emerald-900/30 transition-transform active:scale-98 flex items-center justify-center gap-2 disabled:opacity-50"
             >
               {busy ? (
                 <Loader2 className="h-5 w-5 animate-spin" aria-hidden />

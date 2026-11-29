@@ -212,7 +212,7 @@ export function computeTotals(
     items.reduce((sum, item) => sum + Math.max(0, item.mrp - item.unitPrice) * item.quantity, 0),
   );
   const { discount, freeDelivery: couponFreeDelivery } = computeDiscount(coupon, subtotal);
-  const freeDelivery = subtotal >= FREE_DELIVERY_MIN_ORDER || couponFreeDelivery;
+  const freeDelivery = couponFreeDelivery;
   const taxAmount = round2(
     items.reduce((sum, item) => sum + (item.unitPrice * item.quantity * item.taxPercentage) / 100, 0),
   );
@@ -228,8 +228,8 @@ export function computeTotals(
     taxAmount,
     grandTotal,
     couponCode,
-    freeDeliveryThreshold: FREE_DELIVERY_MIN_ORDER,
-    amountToFreeDelivery: Math.max(0, FREE_DELIVERY_MIN_ORDER - subtotal),
+    freeDeliveryThreshold: 0,
+    amountToFreeDelivery: 0,
   };
 }
 
@@ -249,23 +249,46 @@ async function persistTotals(cartId: string, totals: CartTotals) {
 }
 
 const globalForCartMemory = globalThis as typeof globalThis & {
-  __veggieflickMemoryCart?: Map<string, CartLine>;
-  __veggieflickMemoryCoupon?: any;
+  __veggieflickMemoryCarts?: Map<string, Map<string, CartLine>>;
+  __veggieflickMemoryCoupons?: Map<string, any>;
 };
 
-const memoryCartMap =
-  globalForCartMemory.__veggieflickMemoryCart ?? new Map<string, CartLine>();
+const memoryCartBuckets =
+  globalForCartMemory.__veggieflickMemoryCarts ?? new Map<string, Map<string, CartLine>>();
+const memoryCouponBuckets =
+  globalForCartMemory.__veggieflickMemoryCoupons ?? new Map<string, any>();
 
 if (process.env.NODE_ENV !== "production") {
-  globalForCartMemory.__veggieflickMemoryCart = memoryCartMap;
+  globalForCartMemory.__veggieflickMemoryCarts = memoryCartBuckets;
+  globalForCartMemory.__veggieflickMemoryCoupons = memoryCouponBuckets;
 }
 
-function getMemoryCartSummary(): CartSummary {
-  const items = Array.from(memoryCartMap.values());
-  const appliedCoupon = globalForCartMemory.__veggieflickMemoryCoupon ?? null;
+async function getMemoryBucketKey(create = false): Promise<string> {
+  const session = await getSession().catch(() => null);
+  if (session?.id) return `usr:${session.id}`;
+  const token = create
+    ? await getOrCreateGuestToken().catch(() => "guest-default")
+    : (await readGuestToken().catch(() => null)) || "guest-default";
+  return `guest:${token}`;
+}
+
+function getBucketMap(bucketKey: string): Map<string, CartLine> {
+  let map = memoryCartBuckets.get(bucketKey);
+  if (!map) {
+    map = new Map<string, CartLine>();
+    memoryCartBuckets.set(bucketKey, map);
+  }
+  return map;
+}
+
+async function getMemoryCartSummary(create = false): Promise<CartSummary> {
+  const bucketKey = await getMemoryBucketKey(create);
+  const bucket = getBucketMap(bucketKey);
+  const items = Array.from(bucket.values());
+  const appliedCoupon = memoryCouponBuckets.get(bucketKey) ?? null;
   const totals = computeTotals(items, appliedCoupon, appliedCoupon?.couponCode ?? null);
   return {
-    cartId: "guest-demo-cart-id",
+    cartId: bucketKey,
     items,
     totals,
     itemCount: items.reduce((sum, item) => sum + item.quantity, 0),
@@ -306,62 +329,88 @@ export async function getCartSummary(create = false): Promise<CartSummary> {
     console.warn("getCartSummary warning:", err);
   }
 
-  return getMemoryCartSummary();
+  return getMemoryCartSummary(create);
 }
 
 import { FALLBACK_PRODUCTS } from "@/lib/services/catalog";
 
 const isUuid = (val: string) => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(val);
 
-export async function addToCart(input: { productId: string; variantId: string; quantity: number }) {
+export async function addToCart(input: {
+  productId: string;
+  variantId: string;
+  quantity: number;
+  customWeight?: string;
+  customPrice?: number;
+  customIngredients?: string[];
+}) {
+  let targetVariantId = input.variantId;
   try {
     const cart = await findCartRow(true);
-    if (cart && isUuid(input.variantId) && isUuid(input.productId)) {
-      const [variant] = await db
-        .select({
-          id: productVariants.id,
-          productId: productVariants.productId,
-          sellingPrice: productVariants.sellingPrice,
-          status: productVariants.status,
-          availableStock: inventory.availableStock,
-        })
-        .from(productVariants)
-        .leftJoin(inventory, eq(inventory.variantId, productVariants.id))
-        .where(eq(productVariants.id, input.variantId))
-        .limit(1);
+    if (cart && isUuid(input.productId)) {
+      // If customWeight is passed (e.g. "500g", "1kg", "2kg"), try to resolve matching product variant in DB
+      if (input.customWeight) {
+        const allProductVars = await db
+          .select({
+            id: productVariants.id,
+            variantName: productVariants.variantName,
+          })
+          .from(productVariants)
+          .where(and(eq(productVariants.productId, input.productId), eq(productVariants.status, "active")));
+        const normW = input.customWeight.toLowerCase().replace(/\s+/g, "");
+        const matchedVar = allProductVars.find((v) =>
+          v.variantName.toLowerCase().replace(/\s+/g, "").includes(normW)
+        );
+        if (matchedVar) targetVariantId = matchedVar.id;
+      }
 
-      if (variant && variant.status === "active" && variant.productId === input.productId) {
-        const [existing] = await db
-          .select()
-          .from(cartItems)
-          .where(and(eq(cartItems.cartId, cart.id), eq(cartItems.variantId, input.variantId)))
+      if (isUuid(targetVariantId)) {
+        const [variant] = await db
+          .select({
+            id: productVariants.id,
+            productId: productVariants.productId,
+            sellingPrice: productVariants.sellingPrice,
+            status: productVariants.status,
+            availableStock: inventory.availableStock,
+          })
+          .from(productVariants)
+          .leftJoin(inventory, eq(inventory.variantId, productVariants.id))
+          .where(eq(productVariants.id, targetVariantId))
           .limit(1);
 
-        const nextQuantity = (existing?.quantity ?? 0) + input.quantity;
-        const stock = variant.availableStock ?? 0;
-        if (nextQuantity <= stock) {
-          const unitPrice = toNumber(variant.sellingPrice);
-          if (existing) {
-            await db
-              .update(cartItems)
-              .set({
-                quantity: nextQuantity,
+        if (variant && variant.status === "active" && variant.productId === input.productId) {
+          const [existing] = await db
+            .select()
+            .from(cartItems)
+            .where(and(eq(cartItems.cartId, cart.id), eq(cartItems.variantId, targetVariantId)))
+            .limit(1);
+
+          const nextQuantity = (existing?.quantity ?? 0) + input.quantity;
+          const stock = variant.availableStock ?? 0;
+          if (nextQuantity <= stock) {
+            const unitPrice = input.customPrice && input.customPrice > 0 ? input.customPrice : toNumber(variant.sellingPrice);
+            if (existing) {
+              await db
+                .update(cartItems)
+                .set({
+                  quantity: nextQuantity,
+                  unitPrice: String(unitPrice),
+                  totalPrice: String(round2(unitPrice * nextQuantity)),
+                  updatedAt: new Date(),
+                })
+                .where(eq(cartItems.id, existing.id));
+            } else {
+              await db.insert(cartItems).values({
+                cartId: cart.id,
+                productId: input.productId,
+                variantId: targetVariantId,
+                quantity: input.quantity,
                 unitPrice: String(unitPrice),
-                totalPrice: String(round2(unitPrice * nextQuantity)),
-                updatedAt: new Date(),
-              })
-              .where(eq(cartItems.id, existing.id));
-          } else {
-            await db.insert(cartItems).values({
-              cartId: cart.id,
-              productId: input.productId,
-              variantId: input.variantId,
-              quantity: input.quantity,
-              unitPrice: String(unitPrice),
-              totalPrice: String(round2(unitPrice * input.quantity)),
-            });
+                totalPrice: String(round2(unitPrice * input.quantity)),
+              });
+            }
+            return getCartSummary(true);
           }
-          return getCartSummary(true);
         }
       }
     }
@@ -369,33 +418,46 @@ export async function addToCart(input: { productId: string; variantId: string; q
     console.warn("addToCart db warning:", err);
   }
 
-  // Fallback in-memory multi-product cart
-  const fb = FALLBACK_PRODUCTS.find((p) => p.variantId === input.variantId || p.id === input.productId);
-  const existingLine = memoryCartMap.get(input.variantId);
+  // Fallback in-memory multi-product cart (isolated per user/guest bucket)
+  const bucketKey = await getMemoryBucketKey(true);
+  const memoryCartMap = getBucketMap(bucketKey);
+  const fb = FALLBACK_PRODUCTS.find((p) => p.variantId === targetVariantId || p.id === input.productId);
+  const lineKey = input.customWeight ? `${targetVariantId}:${input.customWeight}` : targetVariantId;
+  const existingLine = memoryCartMap.get(lineKey);
   const nextQty = (existingLine?.quantity ?? 0) + input.quantity;
+  const effectivePrice = input.customPrice && input.customPrice > 0 ? input.customPrice : (fb ? fb.price : 35);
+  const effectiveVariant = input.customWeight
+    ? input.customIngredients?.length
+      ? `${input.customWeight} (${input.customIngredients.slice(0, 3).join(", ")}${input.customIngredients.length > 3 ? "…" : ""})`
+      : input.customWeight
+    : fb
+      ? fb.variantName
+      : "500 g";
 
   const line: CartLine = {
-    id: `line-${input.variantId}`,
+    id: `line-${lineKey}`,
     productId: fb ? fb.id : input.productId,
-    variantId: input.variantId,
+    variantId: targetVariantId,
     name: fb ? fb.name : "Fresh Produce",
     slug: fb ? fb.slug : "fresh-produce",
     emoji: fb ? fb.emoji : "vegetables",
-    variantName: fb ? fb.variantName : "500 g",
+    variantName: effectiveVariant,
     unit: fb ? fb.unit : "g",
     quantity: nextQty,
-    unitPrice: fb ? fb.price : 35,
-    mrp: fb ? fb.mrp : 45,
+    unitPrice: effectivePrice,
+    mrp: fb ? Math.max(fb.mrp, effectivePrice) : Math.max(45, effectivePrice),
     taxPercentage: 0,
-    totalPrice: round2((fb ? fb.price : 35) * nextQty),
+    totalPrice: round2(effectivePrice * nextQty),
     availableStock: fb ? fb.availableStock : 100,
   };
 
-  memoryCartMap.set(input.variantId, line);
-  return getMemoryCartSummary();
+  memoryCartMap.set(lineKey, line);
+  return getMemoryCartSummary(true);
 }
 
 export async function updateCartItem(itemId: string, quantity: number) {
+  const bucketKey = await getMemoryBucketKey(false);
+  const memoryCartMap = getBucketMap(bucketKey);
   // Sync memoryCartMap
   for (const [key, line] of memoryCartMap.entries()) {
     if (line.id === itemId || key === itemId || line.variantId === itemId) {
@@ -449,6 +511,8 @@ export async function updateCartItem(itemId: string, quantity: number) {
 }
 
 export async function removeCartItem(itemId: string) {
+  const bucketKey = await getMemoryBucketKey(false);
+  const memoryCartMap = getBucketMap(bucketKey);
   for (const [key, line] of memoryCartMap.entries()) {
     if (line.id === itemId || key === itemId || line.variantId === itemId) {
       memoryCartMap.delete(key);
@@ -468,8 +532,9 @@ export async function removeCartItem(itemId: string) {
 }
 
 export async function clearCart() {
-  memoryCartMap.clear();
-  globalForCartMemory.__veggieflickMemoryCoupon = null;
+  const bucketKey = await getMemoryBucketKey(false);
+  getBucketMap(bucketKey).clear();
+  memoryCouponBuckets.delete(bucketKey);
   try {
     const cart = await findCartRow(false);
     if (cart) {
@@ -486,9 +551,12 @@ export async function applyCouponToCart(code: string) {
   const summary = await getCartSummary(true);
   if (summary.items.length === 0) throw new ApiError("Your cart is empty", 400, "CART_EMPTY");
   const coupon = await validateCoupon(code, summary.totals.subtotal);
-  globalForCartMemory.__veggieflickMemoryCoupon = coupon;
+  const bucketKey = await getMemoryBucketKey(true);
+  memoryCouponBuckets.set(bucketKey, coupon);
   try {
-    await db.update(carts).set({ couponCode: coupon.couponCode }).where(eq(carts.id, summary.cartId));
+    if (isUuid(summary.cartId)) {
+      await db.update(carts).set({ couponCode: coupon.couponCode }).where(eq(carts.id, summary.cartId));
+    }
   } catch (err) {
     console.warn("applyCouponToCart db error:", err);
   }
@@ -496,7 +564,8 @@ export async function applyCouponToCart(code: string) {
 }
 
 export async function removeCouponFromCart() {
-  globalForCartMemory.__veggieflickMemoryCoupon = null;
+  const bucketKey = await getMemoryBucketKey(false);
+  memoryCouponBuckets.delete(bucketKey);
   try {
     const cart = await findCartRow(false);
     if (cart) {

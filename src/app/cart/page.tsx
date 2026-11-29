@@ -31,8 +31,6 @@ export default function CartPage() {
       .catch(() => undefined);
   }, []);
 
-  const progress = Math.min(100, (cart.totals.subtotal / cart.totals.freeDeliveryThreshold) * 100);
-
   return (
     <div className="container-page py-6 md:py-10">
       <Breadcrumb items={[{ label: "Home", href: "/" }, { label: "Basket" }]} />
@@ -47,7 +45,7 @@ export default function CartPage() {
       ) : cart.items.length === 0 ? (
         <EmptyState
           title="Your basket is empty"
-          description="Fresh vegetables, fruits and ready-to-cook kits are just a tap away. Free delivery on orders above ₹499."
+          description="Fresh vegetables, fruits and ready-to-cook kits are just a tap away. Per-order delivery ₹30–₹100 by distance."
           action={
             <Link href="/shop" className="btn btn-primary">
               Start shopping
@@ -57,21 +55,10 @@ export default function CartPage() {
       ) : (
         <div className="grid gap-6 lg:grid-cols-[1fr_22rem]">
           <section aria-label="Basket items">
-            <div className="card mb-4 p-4">
-              {cart.totals.amountToFreeDelivery > 0 ? (
-                <p className="text-[13px] font-medium text-ink">
-                  Add{" "}
-                  <span className="font-semibold text-brand-700">
-                    {formatINR(cart.totals.amountToFreeDelivery)}
-                  </span>{" "}
-                  more to unlock free delivery
-                </p>
-              ) : (
-                <p className="text-[13px] font-semibold text-brand-700">Free delivery unlocked</p>
-              )}
-              <div className="mt-2.5 h-1.5 overflow-hidden rounded-full bg-surface">
-                <div className="h-full rounded-full bg-brand-700 transition-all" style={{ width: `${progress}%` }} />
-              </div>
+            <div className="card mb-4 p-4 border border-amber-200 bg-amber-50/60">
+              <p className="text-[13px] font-semibold text-amber-950">
+                Per-Order Delivery Charge: ₹30 – ₹100 based on distance from K.K. Nagar Hub (No Free Delivery).
+              </p>
             </div>
 
             <ul className="grid gap-3">
@@ -212,7 +199,7 @@ export default function CartPage() {
                 )}
                 <Row
                   label="Delivery"
-                  value={cart.totals.deliveryCharge === 0 ? "FREE" : formatINR(cart.totals.deliveryCharge, true)}
+                  value={cart.totals.deliveryCharge === 0 ? "FREE (Coupon)" : formatINR(cart.totals.deliveryCharge, true)}
                 />
                 {cart.totals.taxAmount > 0 && (
                   <Row label="GST" value={formatINR(cart.totals.taxAmount, true)} />

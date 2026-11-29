@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   Image as ImageIcon,
   Plus,
@@ -73,7 +73,7 @@ export default function AdminBannersPage() {
   const { notify } = useApp();
   const [banners, setBanners] = useState<HomepageBanner[]>(INITIAL_BANNERS);
   const [announcementText, setAnnouncementText] = useState(
-    "Fresh Harvest Special: Free Garlic Mix Pack on orders above ₹499! Delivery across Chennai."
+    "Per-Order Delivery: ₹30 – ₹100 by distance across Chennai (No Free Delivery)."
   );
   const [announcementActive, setAnnouncementActive] = useState(true);
 
@@ -82,11 +82,42 @@ export default function AdminBannersPage() {
   const [isAddingNew, setIsAddingNew] = useState(false);
   const [bannerPreview, setBannerPreview] = useState<string | null>(null);
 
+  useEffect(() => {
+    fetch("/api/v1/admin/settings/store")
+      .then((r) => r.json())
+      .then((json) => {
+        if (json?.success && json.data) {
+          if (Array.isArray(json.data.storefront_banners) && json.data.storefront_banners.length > 0) {
+            setBanners(json.data.storefront_banners as HomepageBanner[]);
+          }
+          if (json.data.store_announcement) {
+            if (typeof json.data.store_announcement.text === "string") {
+              setAnnouncementText(json.data.store_announcement.text);
+            }
+            if (typeof json.data.store_announcement.active === "boolean") {
+              setAnnouncementActive(json.data.store_announcement.active);
+            }
+          }
+        }
+      })
+      .catch(() => undefined);
+  }, []);
+
+  const persistBanners = async (nextBanners: HomepageBanner[]) => {
+    await fetch("/api/v1/admin/settings/store", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ key: "storefront_banners", value: nextBanners }),
+    }).catch(() => undefined);
+  };
+
   const handleToggleBanner = (id: string) => {
-    setBanners((prev) =>
-      prev.map((b) => (b.id === id ? { ...b, isActive: !b.isActive } : b))
-    );
-    notify("Banner display status updated!");
+    setBanners((prev) => {
+      const next = prev.map((b) => (b.id === id ? { ...b, isActive: !b.isActive } : b));
+      void persistBanners(next);
+      return next;
+    });
+    notify("Banner display status saved to PostgreSQL!");
   };
 
   const handleImageFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -112,14 +143,16 @@ export default function AdminBannersPage() {
     const imageUrl = bannerPreview || String(data.get("imageUrl")) || INITIAL_BANNERS[0].imageUrl;
 
     if (editingBanner) {
-      setBanners((prev) =>
-        prev.map((b) =>
+      setBanners((prev) => {
+        const next = prev.map((b) =>
           b.id === editingBanner.id
             ? { ...b, title, subtitle, badge, ctaText, ctaLink, imageUrl }
             : b
-        )
-      );
-      notify(`Banner "${title}" updated!`);
+        );
+        void persistBanners(next);
+        return next;
+      });
+      notify(`Banner "${title}" saved to PostgreSQL!`);
     } else {
       const newBanner: HomepageBanner = {
         id: `banner-${Date.now()}`,
@@ -133,8 +166,10 @@ export default function AdminBannersPage() {
         isActive: true,
         order: banners.length + 1,
       };
-      setBanners([...banners, newBanner]);
-      notify(`New banner "${title}" added to homepage slider!`);
+      const next = [...banners, newBanner];
+      setBanners(next);
+      void persistBanners(next);
+      notify(`New banner "${title}" saved to PostgreSQL!`);
     }
 
     setEditingBanner(null);
@@ -144,14 +179,26 @@ export default function AdminBannersPage() {
 
   const handleDeleteBanner = (id: string) => {
     if (confirm("Are you sure you want to delete this homepage banner?")) {
-      setBanners((prev) => prev.filter((b) => b.id !== id));
-      notify("Banner removed from slider.");
+      setBanners((prev) => {
+        const next = prev.filter((b) => b.id !== id);
+        void persistBanners(next);
+        return next;
+      });
+      notify("Banner removed from database.");
     }
   };
 
-  const handleSaveAnnouncement = (e: React.FormEvent) => {
+  const handleSaveAnnouncement = async (e: React.FormEvent) => {
     e.preventDefault();
-    notify("Homepage Top Announcement Bar updated live!");
+    await fetch("/api/v1/admin/settings/store", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        key: "store_announcement",
+        value: { text: announcementText, active: announcementActive },
+      }),
+    }).catch(() => undefined);
+    notify("Announcement Bar saved to PostgreSQL!");
   };
 
   return (

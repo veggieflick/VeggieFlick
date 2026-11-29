@@ -287,7 +287,7 @@ export async function listProducts(query: ProductQuery) {
           uniqueItems.push(mapCard(row as any));
         }
       }
-      return { items: uniqueItems, total: uniqueItems.length };
+      return { items: uniqueItems, total: Number(total ?? uniqueItems.length) };
     }
   } catch (err) {
     console.warn("listProducts query error:", err);
@@ -350,15 +350,48 @@ function getActiveFallbackProducts(): (ProductCard & { imageUrl?: string })[] {
 
   // Filter fallback products dynamically
   let filtered = getActiveFallbackProducts();
-  if (query.category) filtered = filtered.filter(p => p.categorySlug === query.category);
-  if (query.organic === "true") filtered = filtered.filter(p => p.isOrganic);
-  if (query.bestSeller === "true") filtered = filtered.filter(p => p.isBestSeller);
-  if (query.freshToday === "true") filtered = filtered.filter(p => p.isFreshToday);
-  if (query.cut === "true") filtered = filtered.filter(p => p.isCutVegetable);
+  if (query.category) {
+    const c = query.category.toLowerCase();
+    const aliasMap: Record<string, string[]> = {
+      "chopped-vegetables": ["chopped-vegetables", "chopped-vegetable", "cut-vegetables"],
+      "chopped-vegetable": ["chopped-vegetables", "chopped-vegetable", "cut-vegetables"],
+      "cut-vegetables": ["chopped-vegetables", "chopped-vegetable", "cut-vegetables"],
+      "chopped-fruits": ["chopped-fruits", "fruits", "fresh-fruits"],
+      "fruits": ["chopped-fruits", "fruits", "fresh-fruits"],
+      "combos": ["combos", "combo", "recipe-combo-kits", "vegetable-rice-aviyal-combo"],
+      "combo": ["combos", "combo", "recipe-combo-kits", "vegetable-rice-aviyal-combo"],
+    };
+    const allowed = aliasMap[c] ?? [c];
+    filtered = filtered.filter((p) => allowed.includes(p.categorySlug.toLowerCase()));
+  }
+  if (query.search) {
+    const q = query.search.toLowerCase().trim();
+    filtered = filtered.filter(
+      (p) =>
+        p.name.toLowerCase().includes(q) ||
+        (p.tamilName && p.tamilName.toLowerCase().includes(q)) ||
+        p.categoryName.toLowerCase().includes(q) ||
+        (p.shortDescription && p.shortDescription.toLowerCase().includes(q))
+    );
+  }
+  if (query.minPrice !== undefined) filtered = filtered.filter((p) => p.price >= query.minPrice!);
+  if (query.maxPrice !== undefined) filtered = filtered.filter((p) => p.price <= query.maxPrice!);
+  if (query.organic === "true") filtered = filtered.filter((p) => p.isOrganic);
+  if (query.bestSeller === "true") filtered = filtered.filter((p) => p.isBestSeller);
+  if (query.featured === "true") filtered = filtered.filter((p) => p.isFeatured);
+  if (query.freshToday === "true") filtered = filtered.filter((p) => p.isFreshToday);
+  if (query.cut === "true") filtered = filtered.filter((p) => p.isCutVegetable);
+  if (query.inStock === "true") filtered = filtered.filter((p) => p.availableStock > 0);
+  if (query.minRating !== undefined) filtered = filtered.filter((p) => p.rating >= query.minRating!);
   if (query.minDiscount !== undefined) {
     const minD = query.minDiscount;
-    filtered = filtered.filter(p => p.discountPercentage >= minD);
+    filtered = filtered.filter((p) => p.discountPercentage >= minD);
   }
+
+  if (query.sort === "price_asc") filtered = [...filtered].sort((a, b) => a.price - b.price);
+  else if (query.sort === "price_desc") filtered = [...filtered].sort((a, b) => b.price - a.price);
+  else if (query.sort === "discount") filtered = [...filtered].sort((a, b) => b.discountPercentage - a.discountPercentage);
+  else if (query.sort === "rating") filtered = [...filtered].sort((a, b) => b.rating - a.rating);
 
   const seenFallback = new Set<string>();
   const uniqueFallback: ProductCard[] = [];
@@ -368,7 +401,8 @@ function getActiveFallbackProducts(): (ProductCard & { imageUrl?: string })[] {
       uniqueFallback.push(p);
     }
   }
-  return { items: uniqueFallback.slice(0, query.limit ?? 24), total: uniqueFallback.length };
+  const offset = ((query.page ?? 1) - 1) * (query.limit ?? 24);
+  return { items: uniqueFallback.slice(offset, offset + (query.limit ?? 24)), total: uniqueFallback.length };
 }
 
 export async function listCollection(

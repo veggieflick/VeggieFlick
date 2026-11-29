@@ -1,7 +1,7 @@
 "use client";
 
-import { useState } from "react";
-import { Star, ThumbsUp, CheckCircle, MessageSquare, Sparkles } from "lucide-react";
+import { useEffect, useState } from "react";
+import { Star, CheckCircle, MessageSquare, Sparkles } from "lucide-react";
 import { motion } from "framer-motion";
 import { useApp } from "@/components/providers";
 
@@ -71,7 +71,18 @@ export function FeedbackRatingSection() {
   const [comment, setComment] = useState("");
   const [submitting, setSubmitting] = useState(false);
 
-  const handleSubmit = (e: React.FormEvent) => {
+  useEffect(() => {
+    fetch("/api/v1/feedback")
+      .then((r) => r.json())
+      .then((json) => {
+        if (json?.success && Array.isArray(json.data) && json.data.length > 0) {
+          setReviews(json.data as ReviewItem[]);
+        }
+      })
+      .catch(() => undefined);
+  }, []);
+
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!name.trim() || !comment.trim()) {
       notify("Please fill in your name and review comment.", "error");
@@ -79,27 +90,34 @@ export function FeedbackRatingSection() {
     }
 
     setSubmitting(true);
-    setTimeout(() => {
-      const newReview: ReviewItem = {
-        id: `rev-${Date.now()}`,
-        name: name.trim(),
-        location: location.trim() || "Chennai Customer",
-        rating,
-        date: "Just now",
-        comment: comment.trim(),
-        verified: true,
-        productTag: "Verified Order",
-      };
-
-      setReviews([newReview, ...reviews]);
-      notify("Thank you! Your feedback and rating have been published.");
-      setName("");
-      setLocation("");
-      setRating(5);
-      setComment("");
+    try {
+      const res = await fetch("/api/v1/feedback", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          name: name.trim(),
+          location: location.trim() || "Chennai Customer",
+          rating,
+          comment: comment.trim(),
+        }),
+      });
+      const json = await res.json();
+      if (json?.success && json.data) {
+        setReviews((prev) => [json.data as ReviewItem, ...prev]);
+        notify("Thank you! Your feedback and rating have been published.");
+        setName("");
+        setLocation("");
+        setRating(5);
+        setComment("");
+        setFormOpen(false);
+      } else {
+        notify(json?.error?.message || "Could not submit review", "error");
+      }
+    } catch {
+      notify("Network error submitting review.", "error");
+    } finally {
       setSubmitting(false);
-      setFormOpen(false);
-    }, 600);
+    }
   };
 
   return (

@@ -169,8 +169,12 @@ export function ProductCard({ product, index = 0 }: { product: ProductCardData; 
               }))
             : undefined
         }
-        onConfirm={({ weight, ingredients }) => {
-          void addItem(cardData.id, cardData.variantId, 1);
+        onConfirm={({ weight, price, ingredients }) => {
+          void addItem(cardData.id, cardData.variantId, 1, {
+            customWeight: weight,
+            customPrice: price,
+            customIngredients: ingredients,
+          });
           notify(
             `Added ${cardData.name} (${weight}) with ${ingredients.slice(0, 3).join(", ")}${
               ingredients.length > 3 ? "..." : ""

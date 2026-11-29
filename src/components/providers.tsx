@@ -70,13 +70,19 @@ const EMPTY_CART: CartSummary = {
     taxAmount: 0,
     grandTotal: 0,
     couponCode: null,
-    freeDeliveryThreshold: 499,
-    amountToFreeDelivery: 499,
+    freeDeliveryThreshold: 0,
+    amountToFreeDelivery: 0,
   },
   itemCount: 0,
 };
 
 type Toast = { id: number; message: string; tone: "success" | "error" };
+
+export type AddItemCustomMeta = {
+  customWeight?: string;
+  customPrice?: number;
+  customIngredients?: string[];
+};
 
 type AppContextValue = {
   cart: CartSummary;
@@ -87,7 +93,7 @@ type AppContextValue = {
   userLoading: boolean;
   refreshCart: () => Promise<void>;
   refreshUser: () => Promise<void>;
-  addItem: (productId: string, variantId: string, quantity?: number) => Promise<boolean>;
+  addItem: (productId: string, variantId: string, quantity?: number, customMeta?: AddItemCustomMeta) => Promise<boolean>;
   setQuantity: (itemId: string, quantity: number) => Promise<void>;
   removeItem: (itemId: string) => Promise<void>;
   clearCart: () => Promise<void>;
@@ -170,10 +176,10 @@ export function AppProviders({ children }: { children: ReactNode }) {
   );
 
   const addItem = useCallback(
-    async (productId: string, variantId: string, quantity = 1) => {
+    async (productId: string, variantId: string, quantity = 1, customMeta?: AddItemCustomMeta) => {
       const done = await mutate(
         "/api/v1/cart",
-        { method: "POST", body: JSON.stringify({ productId, variantId, quantity }) },
+        { method: "POST", body: JSON.stringify({ productId, variantId, quantity, ...customMeta }) },
         "Added to basket",
       );
       if (done) setDrawerOpen(true);

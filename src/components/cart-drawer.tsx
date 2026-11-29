@@ -11,7 +11,6 @@ import { CategoryIconTile } from "@/components/ui/primitives";
 export function CartDrawer() {
   const { cart, drawerOpen, setDrawerOpen, setQuantity, removeItem } = useApp();
   const { isStoreOpen } = useStoreStatus();
-  const progress = Math.min(100, (cart.totals.subtotal / cart.totals.freeDeliveryThreshold) * 100);
 
   return (
     <AnimatePresence>
@@ -155,7 +154,10 @@ export function CartDrawer() {
               <div className="border-t border-line bg-slate-50 px-5 py-4">
                 <dl className="mb-3 grid gap-1.5 text-[12px]">
                   <Row label="Item Subtotal" value={formatINR(cart.totals.subtotal, true)} />
-                  <Row label="Per-Order Delivery Charge" value={cart.totals.deliveryCharge > 0 ? formatINR(cart.totals.deliveryCharge, true) : "₹30.00"} />
+                  <Row
+                    label="Per-Order Delivery Charge"
+                    value={cart.totals.deliveryCharge > 0 ? formatINR(cart.totals.deliveryCharge, true) : "FREE (Coupon)"}
+                  />
                   {cart.totals.discount > 0 && (
                     <Row
                       label="Coupon Discount"
@@ -165,7 +167,7 @@ export function CartDrawer() {
                   )}
                   <div className="mt-2 flex justify-between border-t border-line pt-2 text-[15px] font-black">
                     <dt className="text-slate-900">Total Payable</dt>
-                    <dd className="text-emerald-800">{formatINR(cart.totals.grandTotal > 0 ? cart.totals.grandTotal : cart.totals.subtotal + 30 - cart.totals.discount, true)}</dd>
+                    <dd className="text-emerald-800">{formatINR(cart.totals.grandTotal, true)}</dd>
                   </div>
                 </dl>
                 {cart.items.some((item) => item.name.toLowerCase().includes("sprout") || item.slug.includes("sprout")) && (

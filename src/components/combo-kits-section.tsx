@@ -4,6 +4,7 @@ import { useState } from "react";
 import Image from "next/image";
 import { UtensilsCrossed, CheckCircle2, Sparkles, ShoppingBag, MessageCircle, Scale } from "lucide-react";
 import { useApp } from "@/components/providers";
+import { useStoreStatus } from "@/components/store-status-context";
 import { formatINR } from "@/lib/utils";
 import { motion } from "framer-motion";
 import { CustomIngredientModal, COMBO_INGREDIENTS } from "@/components/custom-ingredient-modal";
@@ -129,11 +130,20 @@ const COMBO_KITS: ComboKit[] = [
 
 export function ComboKitsSection() {
   const { addItem, setDrawerOpen, notify } = useApp();
+  const { isStoreOpen } = useStoreStatus();
   const [activeKit, setActiveKit] = useState<ComboKit | null>(null);
 
   const handleConfirmCombo = async (kit: ComboKit, data: { weight: string; price: number; ingredients: string[] }) => {
+    if (!isStoreOpen) {
+      notify("கடையில் தற்போது ஆர்டர் எடுப்பது நிறுத்திவைக்கப்பட்டுள்ளது (Store is Offline)", "error");
+      return;
+    }
     try {
-      await addItem(kit.productId, kit.variantId, 1);
+      await addItem(kit.productId, kit.variantId, 1, {
+        customWeight: data.weight,
+        customPrice: data.price,
+        customIngredients: data.ingredients,
+      });
       setDrawerOpen(true);
       notify(`Added ${kit.name} (${data.weight}) with ${data.ingredients.slice(0, 3).join(", ")}`);
     } catch {
@@ -243,14 +253,19 @@ export function ComboKitsSection() {
                 </div>
 
                 <motion.button
-                  whileHover={{ scale: 1.02 }}
-                  whileTap={{ scale: 0.98 }}
+                  whileHover={isStoreOpen ? { scale: 1.02 } : undefined}
+                  whileTap={isStoreOpen ? { scale: 0.98 } : undefined}
                   type="button"
+                  disabled={!isStoreOpen}
                   onClick={() => setActiveKit(kit)}
-                  className="btn btn-primary btn-sm bg-emerald-800 text-white font-extrabold text-xs shadow-md hover:bg-emerald-900 border-none w-full flex items-center justify-center gap-1.5 py-2.5"
+                  className={`btn btn-sm font-extrabold text-xs w-full flex items-center justify-center gap-1.5 py-2.5 ${
+                    isStoreOpen
+                      ? "btn-primary bg-emerald-800 text-white shadow-md hover:bg-emerald-900 border-none"
+                      : "bg-slate-200 text-slate-600 border border-slate-300 cursor-not-allowed"
+                  }`}
                 >
                   <Scale size={14} />
-                  <span>Select kg & Customize</span>
+                  <span>{isStoreOpen ? "Select kg & Customize" : "Store Offline"}</span>
                 </motion.button>
               </div>
             </motion.div>

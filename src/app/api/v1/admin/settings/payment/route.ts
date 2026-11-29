@@ -109,10 +109,9 @@ export async function GET() {
       isEnabled: isConfigured,
       webhookUrl: `${siteUrl.replace(/\/$/, "")}/api/webhooks/razorpay`,
       supportedMethods: [
-        "UPI (Google Pay, PhonePe, Paytm, BHIM, QR Code)",
-        "Direct UPI Transfer (9840532826@okaxis)",
-        "Credit / Debit Cards (Visa, MasterCard, RuPay)",
-        "Net Banking (All major Indian banks)",
+        "Razorpay UPI (Google Pay, PhonePe, Paytm, BHIM, QR Code)",
+        "Credit / Debit Cards (Visa, MasterCard, RuPay via Razorpay)",
+        "Net Banking & Wallets (via Razorpay)",
         "Cash on Delivery (COD)",
       ],
     });

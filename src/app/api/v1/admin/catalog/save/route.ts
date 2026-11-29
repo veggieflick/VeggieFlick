@@ -1,6 +1,7 @@
 import fs from "fs";
 import path from "path";
 import { handle, ok } from "@/lib/api";
+import { requirePermission } from "@/lib/auth";
 
 export const dynamic = "force-dynamic";
 
@@ -49,6 +50,7 @@ export function getPersistedCatalog(): any[] {
 
 export async function POST(request: Request) {
   return handle(async () => {
+    await requirePermission("products.*");
     const body = await request.json();
     const products = Array.isArray(body?.products) ? body.products : [];
 
@@ -74,6 +76,7 @@ export async function POST(request: Request) {
 
 export async function GET() {
   return handle(async () => {
+    await requirePermission("inventory.read");
     const cached = getPersistedCatalog();
     return ok(cached);
   });

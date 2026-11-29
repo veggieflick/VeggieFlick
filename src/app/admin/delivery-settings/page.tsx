@@ -1,173 +1,164 @@
 "use client";
 
-import { useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import {
   Truck,
   MapPin,
   Clock,
   ShieldCheck,
   Zap,
-  SlidersHorizontal,
-  Navigation,
   UserCheck,
-  AlertTriangle,
-  CheckCircle2,
   CloudRain,
-  DollarSign,
-  Plus,
+  Loader2,
 } from "lucide-react";
-import { formatINR } from "@/lib/utils";
 import { useApp } from "@/components/providers";
 
-type DeliverySlotConfig = {
+type DbSlot = {
   id: string;
-  name: string;
-  timeWindow: string;
-  maxOrdersPerSlot: number;
-  currentBookings: number;
-  cutoffTime: string;
-  extraFee: number;
-  isActive: boolean;
+  slotName: string;
+  startTime: string;
+  endTime: string;
+  maximumOrders: number;
+  bookedOrders: number;
+  status: "active" | "inactive" | "draft" | "deleted";
 };
 
-type Driver = {
+type DbPartner = {
   id: string;
-  name: string;
+  fullName: string;
   phone: string;
-  vehicle: "Electric Bike" | "Auto Rickshaw" | "Mini Pickup";
-  hub: string;
-  activeOrders: number;
-  status: "On Delivery" | "Available" | "Offline";
+  vehicleType: string;
+  vehicleNumber: string;
+  isOnline: boolean;
+  rating: string;
+  status: string;
 };
-
-const INITIAL_SLOTS: DeliverySlotConfig[] = [
-  {
-    id: "slot-1",
-    name: "Morning Super-Express",
-    timeWindow: "06:00 AM - 08:30 AM",
-    maxOrdersPerSlot: 50,
-    currentBookings: 42,
-    cutoffTime: "10:00 PM (Previous Night)",
-    extraFee: 0,
-    isActive: true,
-  },
-  {
-    id: "slot-2",
-    name: "Midday Organic Fresh",
-    timeWindow: "11:00 AM - 01:30 PM",
-    maxOrdersPerSlot: 75,
-    currentBookings: 38,
-    cutoffTime: "08:30 AM (Same Day)",
-    extraFee: 0,
-    isActive: true,
-  },
-  {
-    id: "slot-3",
-    name: "Evening Family Dinner",
-    timeWindow: "05:30 PM - 08:30 PM",
-    maxOrdersPerSlot: 100,
-    currentBookings: 89,
-    cutoffTime: "02:00 PM (Same Day)",
-    extraFee: 0,
-    isActive: true,
-  },
-];
-
-const INITIAL_DRIVERS: Driver[] = [
-  {
-    id: "drv-101",
-    name: "M. Karthik",
-    phone: "+91 98401 98765",
-    vehicle: "Electric Bike",
-    hub: "Koyambedu Central",
-    activeOrders: 4,
-    status: "On Delivery",
-  },
-  {
-    id: "drv-102",
-    name: "S. Venkatesh",
-    phone: "+91 97902 43210",
-    vehicle: "Electric Bike",
-    hub: "Anna Nagar West Hub",
-    activeOrders: 0,
-    status: "Available",
-  },
-  {
-    id: "drv-103",
-    name: "R. Selvam",
-    phone: "+91 94441 55667",
-    vehicle: "Auto Rickshaw",
-    hub: "Adyar Regional Hub",
-    activeOrders: 6,
-    status: "On Delivery",
-  },
-  {
-    id: "drv-104",
-    name: "A. Mohamed Imran",
-    phone: "+91 98840 11223",
-    vehicle: "Mini Pickup",
-    hub: "Koyambedu Central",
-    activeOrders: 0,
-    status: "Available",
-  },
-];
 
 export default function AdminDeliverySettingsPage() {
   const { notify } = useApp();
-  const [slots, setSlots] = useState<DeliverySlotConfig[]>(INITIAL_SLOTS);
-  const [drivers, setDrivers] = useState<Driver[]>(INITIAL_DRIVERS);
+  const [slots, setSlots] = useState<DbSlot[]>([]);
+  const [partners, setPartners] = useState<DbPartner[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
 
-  // General Settings State
-  const [coverageRadius, setCoverageRadius] = useState(10);
+  const [coverageRadius, setCoverageRadius] = useState(25);
   const [cuttingFee, setCuttingFee] = useState(15);
   const [packingFee, setPackingFee] = useState(10);
-  const [standardDeliveryFee, setStandardDeliveryFee] = useState(29);
+  const [standardDeliveryFee, setStandardDeliveryFee] = useState(30);
   const [isRainSurgeActive, setIsRainSurgeActive] = useState(false);
   const [rainSurgeFee, setRainSurgeFee] = useState(25);
 
-  const handleToggleSlot = (id: string) => {
-    setSlots((prev) =>
-      prev.map((s) => (s.id === id ? { ...s, isActive: !s.isActive } : s))
-    );
-    notify("Delivery slot configuration saved!");
+  const load = useCallback(async () => {
+    setLoading(true);
+    try {
+      const res = await fetch("/api/v1/admin/delivery", { cache: "no-store" });
+      const json = await res.json();
+      if (json?.success && json.data) {
+        setSlots(json.data.slots || []);
+        setPartners(json.data.partners || []);
+        if (json.data.config) {
+          setCoverageRadius(Number(json.data.config.coverageRadius ?? 25));
+          setCuttingFee(Number(json.data.config.cuttingFee ?? 15));
+          setPackingFee(Number(json.data.config.packingFee ?? 10));
+          setStandardDeliveryFee(Number(json.data.config.standardDeliveryFee ?? 30));
+          setIsRainSurgeActive(Boolean(json.data.config.isRainSurgeActive));
+          setRainSurgeFee(Number(json.data.config.rainSurgeFee ?? 25));
+        }
+      }
+    } catch {
+      notify("Failed to load delivery settings from DB", "error");
+    } finally {
+      setLoading(false);
+    }
+  }, [notify]);
+
+  useEffect(() => {
+    const timer = setTimeout(() => void load(), 0);
+    return () => clearTimeout(timer);
+  }, [load]);
+
+  const handleToggleSlot = async (slot: DbSlot) => {
+    const nextStatus = slot.status === "active" ? "inactive" : "active";
+    try {
+      const res = await fetch("/api/v1/admin/delivery", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ slotUpdate: { id: slot.id, status: nextStatus } }),
+      });
+      const json = await res.json();
+      if (json?.success) {
+        setSlots((prev) => prev.map((s) => (s.id === slot.id ? { ...s, status: nextStatus } : s)));
+        notify(`Slot "${slot.slotName}" ${nextStatus === "active" ? "opened" : "locked"}!`);
+      }
+    } catch {
+      notify("Failed to update slot status", "error");
+    }
   };
 
-  const handleCapacityChange = (id: string, newMax: number) => {
-    setSlots((prev) =>
-      prev.map((s) => (s.id === id ? { ...s, maxOrdersPerSlot: newMax } : s))
-    );
+  const handleCapacityChange = async (id: string, newMax: number) => {
+    setSlots((prev) => prev.map((s) => (s.id === id ? { ...s, maximumOrders: newMax } : s)));
+    await fetch("/api/v1/admin/delivery", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ slotUpdate: { id, maximumOrders: newMax } }),
+    }).catch(() => undefined);
   };
 
-  const handleSaveSettings = () => {
-    notify("K.K. Nagar Hub Delivery Radius & Fee Settings updated successfully!");
+  const handleSaveSettings = async (overrideSurge?: boolean) => {
+    setSaving(true);
+    const surgeState = overrideSurge !== undefined ? overrideSurge : isRainSurgeActive;
+    try {
+      const res = await fetch("/api/v1/admin/delivery", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          config: {
+            coverageRadius,
+            cuttingFee,
+            packingFee,
+            standardDeliveryFee,
+            isRainSurgeActive: surgeState,
+            rainSurgeFee,
+          },
+        }),
+      });
+      const json = await res.json();
+      setSaving(false);
+      if (json?.success) {
+        notify("Delivery Hub configuration saved to PostgreSQL!");
+      } else {
+        notify(json?.error?.message || "Failed to save delivery config", "error");
+      }
+    } catch {
+      setSaving(false);
+      notify("Network error saving delivery config", "error");
+    }
   };
 
   return (
     <div className="space-y-6">
-      {/* Header */}
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h1 className="text-2xl font-bold text-slate-900">K.K. Nagar Hub Delivery & Fleet Settings</h1>
           <p className="text-sm text-slate-500">
-            Configure 50, 51st Street, 9th Sector, K.K. Nagar 10 km radius dispatch rules and fee matrix.
+            Configure live delivery slots, surge rules, and fleet roster synced with checkout.
           </p>
         </div>
         <button
-          onClick={handleSaveSettings}
-          className="inline-flex items-center gap-2 rounded-xl bg-brand-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-brand-700"
+          onClick={() => void handleSaveSettings()}
+          disabled={saving}
+          className="inline-flex items-center gap-2 rounded-xl bg-brand-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-brand-700 disabled:opacity-50"
         >
-          <ShieldCheck size={18} />
+          {saving ? <Loader2 size={18} className="animate-spin" /> : <ShieldCheck size={18} />}
           Save Delivery Config
         </button>
       </div>
 
-      {/* Grid: Global Delivery Hub Parameters & Surge Controls */}
       <div className="grid gap-6 md:grid-cols-3">
-        {/* Coverage Radius & Fee Breakdown */}
         <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm space-y-4">
           <div className="flex items-center gap-2 border-b border-slate-100 pb-3">
             <MapPin className="h-5 w-5 text-brand-600" />
-            <h2 className="font-bold text-slate-900">K.K. Nagar Hub Coverage</h2>
+            <h2 className="font-bold text-slate-900">Hub Coverage & Fees</h2>
           </div>
           <div className="space-y-4 text-sm">
             <div>
@@ -178,14 +169,11 @@ export default function AdminDeliverySettingsPage() {
               <input
                 type="range"
                 min="1"
-                max="10"
+                max="35"
                 value={coverageRadius}
                 onChange={(e) => setCoverageRadius(Number(e.target.value))}
                 className="w-full accent-brand-600 cursor-pointer"
               />
-              <p className="text-xs text-slate-400 mt-1">
-                Strict 10 KM Radius from 50, 51st St, 9th Sector, K.K. Nagar (600078).
-              </p>
             </div>
 
             <div>
@@ -215,7 +203,7 @@ export default function AdminDeliverySettingsPage() {
             </div>
 
             <div>
-              <label className="block font-semibold text-slate-700 mb-1">Standard Delivery Fee (Within 10 KM)</label>
+              <label className="block font-semibold text-slate-700 mb-1">Base Delivery Fee (₹30–₹100)</label>
               <div className="relative">
                 <span className="absolute left-3 top-2.5 text-slate-400 font-bold">₹</span>
                 <input
@@ -229,7 +217,6 @@ export default function AdminDeliverySettingsPage() {
           </div>
         </div>
 
-        {/* Dynamic Surge & Weather Fee */}
         <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm space-y-4">
           <div className="flex items-center gap-2 border-b border-slate-100 pb-3">
             <CloudRain className="h-5 w-5 text-blue-600" />
@@ -239,14 +226,15 @@ export default function AdminDeliverySettingsPage() {
             <div className="flex items-center justify-between p-3 bg-blue-50 rounded-xl border border-blue-100">
               <div>
                 <p className="font-bold text-blue-900">Chennai Monsoon Rain Surge</p>
-                <p className="text-xs text-blue-700">Add ₹{rainSurgeFee} during heavy rainfall</p>
+                <p className="text-xs text-blue-700">Add ₹{rainSurgeFee} at checkout during heavy rain</p>
               </div>
               <input
                 type="checkbox"
                 checked={isRainSurgeActive}
                 onChange={(e) => {
-                  setIsRainSurgeActive(e.target.checked);
-                  notify(e.target.checked ? "Rain Surge Activated (+₹25)" : "Rain Surge Disabled");
+                  const next = e.target.checked;
+                  setIsRainSurgeActive(next);
+                  void handleSaveSettings(next);
                 }}
                 className="h-5 w-5 rounded border-slate-300 text-brand-600 focus:ring-brand-500 cursor-pointer"
               />
@@ -264,14 +252,11 @@ export default function AdminDeliverySettingsPage() {
 
             <div className="rounded-xl bg-amber-50 p-3 text-xs text-amber-800 border border-amber-200 flex items-start gap-2">
               <Zap className="h-4 w-4 shrink-0 text-amber-600 mt-0.5" />
-              <span>
-                Surge fee is directly passed to electric scooter delivery partners as incentive.
-              </span>
+              <span>When enabled, surge fee automatically applies to live checkout calculations.</span>
             </div>
           </div>
         </div>
 
-        {/* Fleet Dispatch Summary */}
         <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm flex flex-col justify-between">
           <div>
             <div className="flex items-center gap-2 border-b border-slate-100 pb-3 mb-4">
@@ -280,142 +265,141 @@ export default function AdminDeliverySettingsPage() {
             </div>
             <div className="space-y-3">
               <div className="flex justify-between items-center text-sm p-2.5 bg-slate-50 rounded-xl">
-                <span className="text-slate-600 font-medium">On Delivery Drivers</span>
+                <span className="text-slate-600 font-medium">Online Riders</span>
                 <span className="font-bold text-emerald-600">
-                  {drivers.filter((d) => d.status === "On Delivery").length} active
+                  {partners.filter((d) => d.isOnline).length} online
                 </span>
               </div>
               <div className="flex justify-between items-center text-sm p-2.5 bg-slate-50 rounded-xl">
-                <span className="text-slate-600 font-medium">Available at Hub</span>
-                <span className="font-bold text-blue-600">
-                  {drivers.filter((d) => d.status === "Available").length} idle
-                </span>
+                <span className="text-slate-600 font-medium">Total Registered Fleet</span>
+                <span className="font-bold text-blue-600">{partners.length} partners</span>
               </div>
               <div className="flex justify-between items-center text-sm p-2.5 bg-slate-50 rounded-xl">
-                <span className="text-slate-600 font-medium">EV Fleet Ratio</span>
-                <span className="font-bold text-slate-900">75% Green EV</span>
+                <span className="text-slate-600 font-medium">Active Delivery Slots</span>
+                <span className="font-bold text-slate-900">
+                  {slots.filter((s) => s.status === "active").length} slots
+                </span>
               </div>
             </div>
           </div>
           <div className="mt-4 pt-3 border-t border-slate-100">
-            <span className="text-xs text-slate-500">Central Hub: Koyambedu Wholesale Market, Block A</span>
+            <span className="text-xs text-slate-500">Hub: 50, 51st St, 9th Sector, K.K. Nagar</span>
           </div>
         </div>
       </div>
 
-      {/* Delivery Slot Capacity Limits */}
       <div className="rounded-2xl border border-slate-200 bg-white shadow-sm overflow-hidden">
         <div className="border-b border-slate-100 px-6 py-4 flex items-center justify-between">
           <h2 className="font-bold text-slate-900 flex items-center gap-2">
-            <Clock size={18} className="text-brand-600" /> Slot Capacity Limits & Cutoffs
+            <Clock size={18} className="text-brand-600" /> Live Delivery Slots (Database)
           </h2>
-          <span className="text-xs text-slate-500 font-medium">Max orders limit per 2.5hr window</span>
+          <span className="text-xs text-slate-500 font-medium">{slots.length} configured slots</span>
         </div>
-        <div className="overflow-x-auto">
-          <table className="w-full text-left text-sm">
-            <thead className="bg-slate-50 text-xs uppercase text-slate-500 border-b border-slate-100">
-              <tr>
-                <th className="px-6 py-3">Time Slot</th>
-                <th className="px-6 py-3">Cutoff Time</th>
-                <th className="px-6 py-3">Booked / Capacity</th>
-                <th className="px-6 py-3">Capacity Slider</th>
-                <th className="px-6 py-3 text-right">Slot Status</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100 font-medium text-slate-700">
-              {slots.map((slot) => (
-                <tr key={slot.id} className="hover:bg-slate-50/80 transition">
-                  <td className="px-6 py-4">
-                    <p className="font-bold text-slate-900">{slot.name}</p>
-                    <p className="text-xs text-slate-500">{slot.timeWindow}</p>
-                  </td>
-                  <td className="px-6 py-4 text-xs font-medium text-amber-700 bg-amber-50/50 rounded-lg">
-                    {slot.cutoffTime}
-                  </td>
-                  <td className="px-6 py-4">
-                    <span className="font-bold text-slate-900">{slot.currentBookings}</span> /{" "}
-                    <span className="text-brand-700 font-bold">{slot.maxOrdersPerSlot} orders</span>
-                  </td>
-                  <td className="px-6 py-4 w-48">
-                    <input
-                      type="range"
-                      min="20"
-                      max="150"
-                      step="5"
-                      value={slot.maxOrdersPerSlot}
-                      onChange={(e) => handleCapacityChange(slot.id, Number(e.target.value))}
-                      className="w-full accent-brand-600 cursor-pointer"
-                    />
-                  </td>
-                  <td className="px-6 py-4 text-right">
-                    <button
-                      onClick={() => handleToggleSlot(slot.id)}
-                      className={`px-3 py-1 rounded-full text-xs font-bold transition ${
-                        slot.isActive
-                          ? "bg-emerald-100 text-emerald-800"
-                          : "bg-slate-100 text-slate-500"
-                      }`}
-                    >
-                      {slot.isActive ? "Open for Booking" : "Slot Locked"}
-                    </button>
-                  </td>
+        {loading ? (
+          <div className="flex items-center justify-center gap-2 py-12 text-xs text-slate-500">
+            <Loader2 className="h-4 w-4 animate-spin" /> Loading slots...
+          </div>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-sm">
+              <thead className="bg-slate-50 text-xs uppercase text-slate-500 border-b border-slate-100">
+                <tr>
+                  <th className="px-6 py-3">Time Slot</th>
+                  <th className="px-6 py-3">Window</th>
+                  <th className="px-6 py-3">Booked / Capacity</th>
+                  <th className="px-6 py-3">Capacity Slider</th>
+                  <th className="px-6 py-3 text-right">Slot Status</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+              </thead>
+              <tbody className="divide-y divide-slate-100 font-medium text-slate-700">
+                {slots.map((slot) => (
+                  <tr key={slot.id} className="hover:bg-slate-50/80 transition">
+                    <td className="px-6 py-4 font-bold text-slate-900">{slot.slotName}</td>
+                    <td className="px-6 py-4 text-xs text-slate-500">
+                      {slot.startTime} – {slot.endTime}
+                    </td>
+                    <td className="px-6 py-4">
+                      <span className="font-bold text-slate-900">{slot.bookedOrders}</span> /{" "}
+                      <span className="text-brand-700 font-bold">{slot.maximumOrders} orders</span>
+                    </td>
+                    <td className="px-6 py-4 w-48">
+                      <input
+                        type="range"
+                        min="20"
+                        max="300"
+                        step="10"
+                        value={slot.maximumOrders}
+                        onChange={(e) => void handleCapacityChange(slot.id, Number(e.target.value))}
+                        className="w-full accent-brand-600 cursor-pointer"
+                      />
+                    </td>
+                    <td className="px-6 py-4 text-right">
+                      <button
+                        onClick={() => void handleToggleSlot(slot)}
+                        className={`px-3 py-1 rounded-full text-xs font-bold transition ${
+                          slot.status === "active"
+                            ? "bg-emerald-100 text-emerald-800"
+                            : "bg-slate-100 text-slate-500"
+                        }`}
+                      >
+                        {slot.status === "active" ? "Open for Booking" : "Slot Locked"}
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
       </div>
 
-      {/* Delivery Driver Fleet List */}
       <div className="rounded-2xl border border-slate-200 bg-white shadow-sm overflow-hidden">
         <div className="border-b border-slate-100 px-6 py-4 flex items-center justify-between">
           <h2 className="font-bold text-slate-900 flex items-center gap-2">
-            <UserCheck size={18} className="text-brand-600" /> Active Driver Dispatch Roster
+            <UserCheck size={18} className="text-brand-600" /> Registered Delivery Partners (Database)
           </h2>
-          <span className="text-xs text-slate-500 font-medium">{drivers.length} drivers registered</span>
+          <span className="text-xs text-slate-500 font-medium">{partners.length} drivers registered</span>
         </div>
         <div className="overflow-x-auto">
           <table className="w-full text-left text-sm">
             <thead className="bg-slate-50 text-xs uppercase text-slate-500 border-b border-slate-100">
               <tr>
                 <th className="px-6 py-3">Driver Name</th>
-                <th className="px-6 py-3">Vehicle Type</th>
-                <th className="px-6 py-3">Assigned Hub</th>
-                <th className="px-6 py-3">Active Deliveries</th>
+                <th className="px-6 py-3">Vehicle</th>
+                <th className="px-6 py-3">Rating</th>
                 <th className="px-6 py-3 text-right">Live Status</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 font-medium text-slate-700">
-              {drivers.map((drv) => (
-                <tr key={drv.id} className="hover:bg-slate-50/80 transition">
-                  <td className="px-6 py-4">
-                    <p className="font-bold text-slate-900">{drv.name}</p>
-                    <p className="text-xs text-slate-500">{drv.phone}</p>
-                  </td>
-                  <td className="px-6 py-4">
-                    <span className="inline-flex items-center gap-1 rounded-md bg-slate-100 px-2 py-1 text-xs font-semibold text-slate-700">
-                      {drv.vehicle}
-                    </span>
-                  </td>
-                  <td className="px-6 py-4 text-xs text-slate-600">{drv.hub}</td>
-                  <td className="px-6 py-4">
-                    <span className="font-bold text-slate-900">{drv.activeOrders} orders in bag</span>
-                  </td>
-                  <td className="px-6 py-4 text-right">
-                    <span
-                      className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-bold ${
-                        drv.status === "On Delivery"
-                          ? "bg-amber-100 text-amber-800"
-                          : drv.status === "Available"
-                          ? "bg-emerald-100 text-emerald-800"
-                          : "bg-slate-100 text-slate-500"
-                      }`}
-                    >
-                      {drv.status}
-                    </span>
+              {partners.length === 0 ? (
+                <tr>
+                  <td colSpan={4} className="px-6 py-8 text-center text-xs text-slate-400">
+                    No delivery partners in database yet.
                   </td>
                 </tr>
-              ))}
+              ) : (
+                partners.map((drv) => (
+                  <tr key={drv.id} className="hover:bg-slate-50/80 transition">
+                    <td className="px-6 py-4">
+                      <p className="font-bold text-slate-900">{drv.fullName}</p>
+                      <p className="text-xs text-slate-500">{drv.phone}</p>
+                    </td>
+                    <td className="px-6 py-4 text-xs">
+                      {drv.vehicleType} ({drv.vehicleNumber})
+                    </td>
+                    <td className="px-6 py-4 text-xs font-bold">{drv.rating} ★</td>
+                    <td className="px-6 py-4 text-right">
+                      <span
+                        className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-bold ${
+                          drv.isOnline ? "bg-emerald-100 text-emerald-800" : "bg-slate-100 text-slate-500"
+                        }`}
+                      >
+                        {drv.isOnline ? "Online" : "Offline"}
+                      </span>
+                    </td>
+                  </tr>
+                ))
+              )}
             </tbody>
           </table>
         </div>

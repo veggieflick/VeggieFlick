@@ -10,6 +10,7 @@ import {
 import { eq, ilike, or, and } from "drizzle-orm";
 import { ALL_PRODUCTS, updateLiveProduct } from "@/lib/data/all-products";
 import { getPersistedCatalog } from "@/app/api/v1/admin/catalog/save/route";
+import { getSession, BACK_OFFICE_ROLES } from "@/lib/auth";
 
 function slugify(text: string) {
   return text
@@ -30,6 +31,10 @@ export async function PUT(
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
+    const session = await getSession();
+    if (!session || !BACK_OFFICE_ROLES.includes(session.role)) {
+      return NextResponse.json({ error: "Unauthorized: Staff portal access required" }, { status: 403 });
+    }
     const { id: productId } = await params;
     const body = await request.json();
     const {
@@ -504,6 +509,10 @@ export async function DELETE(
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
+    const session = await getSession();
+    if (!session || !BACK_OFFICE_ROLES.includes(session.role)) {
+      return NextResponse.json({ error: "Unauthorized: Staff portal access required" }, { status: 403 });
+    }
     const { id: productId } = await params;
     if (!productId) {
       return NextResponse.json({ error: "Product ID missing" }, { status: 400 });

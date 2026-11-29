@@ -22,9 +22,9 @@ export function RecipeAddToCartButton({ recipeTitle, ingredients }: RecipeAddToC
       // Fetch available products from catalog to match ingredients
       const res = await fetch("/api/v1/products?limit=8");
       const json = await res.json();
+      const products = Array.isArray(json?.data) ? json.data : json?.data?.products;
 
-      if (json.success && json.data?.products?.length) {
-        const products = json.data.products;
+      if (json.success && Array.isArray(products) && products.length > 0) {
         // Batch add top 3-4 key ingredients matching products
         let addedCount = 0;
         for (let i = 0; i < Math.min(products.length, 4); i++) {

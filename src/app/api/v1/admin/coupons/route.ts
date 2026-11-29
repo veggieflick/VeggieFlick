@@ -42,13 +42,16 @@ export async function POST(request: Request) {
       })
       .returning();
 
-    await db.insert(auditLogs).values({
-      actorId: session.id,
-      action: "coupon.create",
-      entity: "coupon",
-      entityId: row.id,
-      metadata: { code: row.couponCode },
-    });
+    await db
+      .insert(auditLogs)
+      .values({
+        actorId: /^[0-9a-f-]{36}$/i.test(session.id) ? session.id : null,
+        action: "coupon.create",
+        entity: "coupon",
+        entityId: row.id,
+        metadata: { code: row.couponCode },
+      })
+      .catch(() => undefined);
 
     return created(row);
   });

@@ -119,15 +119,12 @@ export function SiteFooter() {
             </ul>
           </nav>
 
-          {/* QR Code pay box */}
+          {/* Secure Razorpay Checkout Badge */}
           <div className="rounded-2xl border border-emerald-200 bg-emerald-50/80 p-3.5 text-center">
-            <p className="text-[11px] font-extrabold text-emerald-950 uppercase tracking-wider">Instant UPI QR Pay</p>
-            <div className="my-2 mx-auto flex h-24 w-24 items-center justify-center rounded-xl bg-white p-2 border border-emerald-300 shadow-xs">
-              <svg className="h-full w-full" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5">
-                <path d="M3 3h6v6H3V3zm12 0h6v6h-6V3zM3 15h6v6H3v-6zm12 6v-3h3v3h-3zm3-6h3v3h-3v-3zm-3-3h3v3h-3v-3zm3 0h3v3h-3v-3zm-6 3h3v3h-3v-3zm0-6h3v3h-3V9zm-3 3h3v3h-3v-3zm0 3h3v3h-3v-3z" fill="#064e3b" />
-              </svg>
-            </div>
-            <p className="text-[10px] font-medium text-emerald-800">Scan via GPay / PhonePe / Paytm</p>
+            <p className="text-[11px] font-extrabold text-emerald-950 uppercase tracking-wider">Secure Payments</p>
+            <p className="mt-1.5 text-[11px] font-semibold text-emerald-900">
+              Razorpay UPI, GPay, PhonePe, Cards, Net Banking & COD
+            </p>
           </div>
         </div>
       </div>

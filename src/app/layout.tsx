@@ -19,7 +19,7 @@ export const metadata: Metadata = {
     template: "%s | VeggieFlick",
   },
   description:
-    "Order farm fresh vegetables, fruits, cut vegetables and ready-to-cook kits online in Chennai. Harvested at dawn, delivered in your chosen slot within 25 km. Free delivery above ₹499.",
+    "Order farm fresh vegetables, fruits, cut vegetables and ready-to-cook kits online in Chennai. Harvested at dawn, delivered in your chosen slot within 25 km. Per-order delivery ₹30–₹100 by distance.",
   keywords: [
     "vegetables online Chennai",
     "fruits delivery Chennai",

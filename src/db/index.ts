@@ -2,9 +2,11 @@ import { drizzle } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
 import * as schema from "./schema";
 
-const databaseUrl =
-  process.env.DATABASE_URL ||
-  "postgresql://postgres.qteotyhogcsucfumsbxr:veggieflick%402026@aws-0-ap-northeast-2.pooler.supabase.com:6543/postgres";
+const databaseUrl = process.env.DATABASE_URL;
+
+if (!databaseUrl && process.env.NODE_ENV === "production") {
+  console.warn("DATABASE_URL is not configured in environment variables.");
+}
 
 const globalForDb = globalThis as typeof globalThis & {
   __veggieflickPostgresqlPool?: Pool;
