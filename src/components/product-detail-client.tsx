@@ -2,13 +2,12 @@
 
 import Image from "next/image";
 import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { Heart, Leaf, Minus, Plus, ShieldCheck, Truck } from "lucide-react";
 import { useApp } from "@/components/providers";
 import { formatINR } from "@/lib/utils";
 import { Badge } from "@/components/ui/primitives";
 import { DynamicIcon } from "@/lib/icons";
-import { getStoredCatalogProducts } from "@/lib/catalog-store";
 
 export type VariantOption = {
   id: string;
@@ -18,6 +17,7 @@ export type VariantOption = {
   sellingPrice: number;
   discountPercentage: number;
   availableStock: number;
+  isDefault?: boolean;
 };
 
 export function ProductPurchasePanel({
@@ -37,25 +37,16 @@ export function ProductPurchasePanel({
 }) {
   const router = useRouter();
   const { addItem, user, notify } = useApp();
-  const [selected, setSelected] = useState(variants[0]);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const selected =
+    (selectedId ? variants.find((v) => v.id === selectedId) : undefined) ??
+    variants.find((v) => v.isDefault) ??
+    variants[0];
   const [quantity, setQuantity] = useState(1);
   const [pincode, setPincode] = useState("");
   const [deliveryMessage, setDeliveryMessage] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [activeImage, setActiveImage] = useState<string | null | undefined>(imageUrl);
-
-  useEffect(() => {
-    const syncStored = () => {
-      const storedList = getStoredCatalogProducts();
-      const match = storedList.find((p) => p.id === productId);
-      if (match) {
-        if (match.imageUrl || (match.images && match.images[0])) {
-          setActiveImage(match.imageUrl || match.images?.[0]);
-        }
-      }
-    };
-    syncStored();
-  }, [productId]);
+  const activeImage = imageUrl;
 
   const isSprouts = categorySlug === "sprouts" || productName.toLowerCase().includes("sprout");
   const outOfStock = !selected || selected.availableStock <= 0;
@@ -160,7 +151,7 @@ export function ProductPurchasePanel({
                 key={variant.id}
                 type="button"
                 onClick={() => {
-                  setSelected(variant);
+                  setSelectedId(variant.id);
                   setQuantity(1);
                 }}
                 disabled={variant.availableStock <= 0}

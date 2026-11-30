@@ -108,18 +108,25 @@ export default function OrderDetailPage() {
       }
 
       if (json.data?.keyId) {
-        await loadRazorpayScript();
+        const loaded = await loadRazorpayScript();
+        if (!loaded) {
+          setBusy(false);
+          notify("Could not load Razorpay checkout. Check internet and retry.", "error");
+          return;
+        }
+        const sanitizedPhone = String(order.customerPhone || "").replace(/\D/g, "").slice(-10);
         const options = {
           key: json.data.keyId,
           amount: json.data.amount,
           currency: json.data.currency || "INR",
-          name: "VeggieFlick",
+          name: "VeggieFlick Chennai",
           description: `Order #${order.orderNumber} Payment`,
           order_id: json.data.razorpayOrderId,
           prefill: {
-            name: order.customerName,
-            contact: order.customerPhone,
+            name: order.customerName || "Customer",
+            ...(sanitizedPhone.length === 10 ? { contact: sanitizedPhone } : {}),
           },
+          notes: { orderId: order.id },
           theme: { color: "#059669" },
           handler: async function (response: any) {
             const verifyRes = await fetch("/api/v1/payments", {
@@ -138,7 +145,7 @@ export default function OrderDetailPage() {
               notify("Payment verified successfully!");
               void load();
             } else {
-              notify("Verification failed. Please contact support.", "error");
+              notify(verifyJson?.error?.message || "Verification failed. Please contact support.", "error");
             }
           },
           modal: {
@@ -148,6 +155,10 @@ export default function OrderDetailPage() {
           },
         };
         const rzp = new (window as any).Razorpay(options);
+        rzp.on("payment.failed", function (failResp: any) {
+          setBusy(false);
+          notify(failResp?.error?.description || "Payment was not completed.", "error");
+        });
         rzp.open();
       } else {
         setBusy(false);

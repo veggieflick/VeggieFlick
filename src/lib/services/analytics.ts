@@ -1,10 +1,11 @@
-import { and, count, desc, eq, gte, sql, sum, lte, ne } from "drizzle-orm";
+import { and, asc, count, desc, eq, gte, inArray, sql, sum, lte, ne } from "drizzle-orm";
 import { db } from "@/db";
 import {
   coupons,
   inventory,
   orderItems,
   orders,
+  productImages,
   productVariants,
   products,
   profiles,
@@ -275,6 +276,79 @@ export async function getCustomerSegments() {
       total: 0,
       gold: 0,
       platinum: 0,
+    };
+  }
+}
+
+export async function getCatalogOverview(limit = 6) {
+  try {
+    const [countRow] = await db
+      .select({ total: count() })
+      .from(products)
+      .where(eq(products.status, "active"));
+
+    const recentProducts = await db
+      .select({
+        id: products.id,
+        name: products.name,
+        slug: products.slug,
+        updatedAt: products.updatedAt,
+        imageUrl: productImages.imageUrl,
+      })
+      .from(products)
+      .leftJoin(
+        productImages,
+        and(eq(productImages.productId, products.id), eq(productImages.isPrimary, true))
+      )
+      .where(eq(products.status, "active"))
+      .orderBy(desc(products.updatedAt))
+      .limit(limit);
+
+    const productIds = recentProducts.map((p) => p.id);
+    const variantRows =
+      productIds.length > 0
+        ? await db
+            .select({
+              productId: productVariants.productId,
+              variantName: productVariants.variantName,
+              sellingPrice: productVariants.sellingPrice,
+              weight: productVariants.weight,
+            })
+            .from(productVariants)
+            .where(and(inArray(productVariants.productId, productIds), eq(productVariants.status, "active")))
+            .orderBy(asc(productVariants.weight), asc(productVariants.sellingPrice))
+        : [];
+
+    const variantsByProduct = new Map<
+      string,
+      Array<{ variantName: string; price: number }>
+    >();
+    for (const v of variantRows) {
+      if (!variantsByProduct.has(v.productId)) {
+        variantsByProduct.set(v.productId, []);
+      }
+      variantsByProduct.get(v.productId)!.push({
+        variantName: v.variantName,
+        price: toNumber(v.sellingPrice),
+      });
+    }
+
+    return {
+      activeProducts: Number(countRow?.total ?? 0),
+      recentProducts: recentProducts.map((p) => ({
+        id: p.id,
+        name: p.name,
+        slug: p.slug,
+        imageUrl: p.imageUrl ?? null,
+        updatedAt: p.updatedAt,
+        variants: variantsByProduct.get(p.id) ?? [],
+      })),
+    };
+  } catch (err) {
+    console.warn("getCatalogOverview DB error:", err);
+    return {
+      activeProducts: 0,
+      recentProducts: [],
     };
   }
 }

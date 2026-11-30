@@ -2,7 +2,7 @@
 
 import { useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useState } from "react";
-import { ArrowRight, CheckCircle2, Loader2, ShieldCheck, Smartphone } from "lucide-react";
+import { ArrowRight, CheckCircle2, Loader2, Mail, ShieldCheck, Smartphone } from "lucide-react";
 import { useApp } from "@/components/providers";
 
 function LoginFlow() {
@@ -10,7 +10,9 @@ function LoginFlow() {
   const redirect = params.get("redirect") ?? "/account";
   const { refreshUser, refreshCart, user, notify } = useApp();
 
+  const [mode, setMode] = useState<"email" | "phone">("email");
   const [step, setStep] = useState<"input" | "otp">("input");
+  const [email, setEmail] = useState("");
   const [phone, setPhone] = useState("");
   const [fullName, setFullName] = useState("");
   const [code, setCode] = useState("");
@@ -21,6 +23,7 @@ function LoginFlow() {
   const [seconds, setSeconds] = useState(0);
 
   const isValidIndianMobile = /^[6-9]\d{9}$/.test(phone);
+  const isValidEmail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim());
 
   useEffect(() => {
     if (user) {
@@ -36,7 +39,11 @@ function LoginFlow() {
 
   async function sendOtp(event?: React.FormEvent) {
     event?.preventDefault();
-    if (!isValidIndianMobile) {
+    if (mode === "email" && !isValidEmail) {
+      setError("Please enter a valid Gmail or email address.");
+      return;
+    }
+    if (mode === "phone" && !isValidIndianMobile) {
       setError("Please enter a valid 10-digit Indian mobile number starting with 6-9.");
       return;
     }
@@ -46,13 +53,19 @@ function LoginFlow() {
     setStatusMessage(null);
 
     try {
+      const payload: Record<string, string | undefined> = {
+        fullName: fullName.trim() || undefined,
+      };
+      if (mode === "email") {
+        payload.email = email.trim().toLowerCase();
+      } else {
+        payload.phone = phone.trim();
+      }
+
       const response = await fetch("/api/v1/auth/send-otp", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          phone: phone.trim(),
-          fullName: fullName.trim() || undefined,
-        }),
+        body: JSON.stringify(payload),
       });
 
       const json = await response.json();
@@ -70,7 +83,11 @@ function LoginFlow() {
       setStep("otp");
       setCode("");
       setSeconds(json.data?.resendAfter ?? 30);
-      const sentMsg = json.data?.message || `6-digit verification OTP sent via SMS to +91 ${phone}.`;
+      const sentMsg =
+        json.data?.message ||
+        (mode === "email"
+          ? `Verification OTP sent to ${email}! Please check your Gmail inbox.`
+          : `Verification code sent to +91 ${phone}.`);
       setStatusMessage(sentMsg);
       notify(sentMsg);
     } catch {
@@ -82,7 +99,7 @@ function LoginFlow() {
   async function verifyOtp(event: React.FormEvent) {
     event.preventDefault();
     if (code.length !== 6) {
-      setError("Please enter the 6-digit OTP code sent to your mobile.");
+      setError("Please enter the 6-digit verification code.");
       return;
     }
 
@@ -90,15 +107,21 @@ function LoginFlow() {
     setError(null);
 
     try {
+      const payload: Record<string, string | boolean | undefined> = {
+        code: code.trim(),
+        fullName: fullName.trim() || undefined,
+        rememberMe: remember,
+      };
+      if (mode === "email") {
+        payload.email = email.trim().toLowerCase();
+      } else {
+        payload.phone = phone.trim();
+      }
+
       const response = await fetch("/api/v1/auth/verify-otp", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          phone: phone.trim(),
-          code: code.trim(),
-          fullName: fullName.trim() || undefined,
-          rememberMe: remember,
-        }),
+        body: JSON.stringify(payload),
       });
 
       const json = await response.json();
@@ -119,7 +142,7 @@ function LoginFlow() {
         return;
       }
 
-      setStatusMessage("Mobile number verified! Signing you in...");
+      setStatusMessage("Verified! Signing you in...");
       notify("Signed in successfully! Redirecting...");
       await Promise.all([refreshUser(), refreshCart()]);
       window.location.href = redirect;
@@ -138,11 +161,11 @@ function LoginFlow() {
           Fresh produce, <span className="text-brand-600">delivered fast.</span>
         </h1>
         <p className="mt-4 max-w-md text-sm text-muted leading-relaxed">
-          Sign in or register using your Indian mobile number to track orders, manage delivery addresses, and enjoy farm-fresh chopped veggies.
+          Sign in or register using your Gmail / Email or Indian Mobile Number to track orders, manage delivery addresses, and enjoy farm-fresh chopped veggies.
         </p>
         <ul className="mt-6 grid gap-3 text-sm">
           {[
-            "Instant 6-digit SMS OTP verification to your mobile number",
+            "Instant 6-digit verification directly to your Gmail inbox or mobile",
             "Morning harvest delivered fresh to your doorstep across Chennai",
             "Instant wallet refunds on order cancellations",
             "Earn loyalty cashback rewards on every order",
@@ -154,44 +177,96 @@ function LoginFlow() {
         </ul>
       </div>
 
-      {/* Right Column: Clean Mobile OTP Card */}
+      {/* Right Column: Dual Email & Mobile OTP Login Card */}
       <div className="card mx-auto w-full max-w-md p-6 md:p-8 shadow-xl border border-line">
         <div className="mb-4 flex justify-center">
           <img src="/logo.png" alt="VeggieFlick - Easy Cook" className="h-16 w-auto object-contain drop-shadow-sm" />
         </div>
 
-        <div className="mb-6 flex items-center justify-center gap-2 rounded-xl border border-line bg-surface px-4 py-2.5 text-xs font-extrabold text-brand-700">
-          <Smartphone className="h-4 w-4" aria-hidden /> Mobile SMS OTP Verification
+        {/* Mode Switcher Tabs */}
+        <div className="mb-6 flex rounded-xl border border-line bg-surface p-1">
+          <button
+            type="button"
+            onClick={() => {
+              setMode("email");
+              setStep("input");
+              setCode("");
+              setError(null);
+              setStatusMessage(null);
+            }}
+            className={`flex-1 rounded-lg py-2.5 text-xs font-bold transition-all ${
+              mode === "email" ? "bg-white shadow text-brand-700 font-extrabold" : "text-muted hover:text-ink"
+            }`}
+          >
+            <Mail className="inline h-3.5 w-3.5 mr-1.5" /> Gmail / Email
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setMode("phone");
+              setStep("input");
+              setCode("");
+              setError(null);
+              setStatusMessage(null);
+            }}
+            className={`flex-1 rounded-lg py-2.5 text-xs font-bold transition-all ${
+              mode === "phone" ? "bg-white shadow text-brand-700 font-extrabold" : "text-muted hover:text-ink"
+            }`}
+          >
+            <Smartphone className="inline h-3.5 w-3.5 mr-1.5" /> Mobile OTP
+          </button>
         </div>
 
         {step === "input" ? (
           <form onSubmit={sendOtp} className="grid gap-4">
             <div>
-              <h2 className="text-xl font-bold text-ink">Sign In with Mobile</h2>
+              <h2 className="text-xl font-bold text-ink">
+                {mode === "email" ? "Sign In with Gmail / Email" : "Sign In with Mobile"}
+              </h2>
               <p className="text-xs text-muted mt-0.5">
-                Enter your 10-digit Indian mobile number to receive a 6-digit SMS verification code
+                {mode === "email"
+                  ? "We will send a 6-digit verification code to your Gmail inbox"
+                  : "Enter your 10-digit Indian mobile number to receive a verification code"}
               </p>
             </div>
 
-            <label className="grid gap-1.5">
-              <span className="text-xs font-bold text-slate-700">Mobile Number *</span>
-              <div className="flex items-center gap-2 rounded-xl border border-line bg-white px-3 focus-within:border-brand-600">
-                <span className="text-sm font-semibold text-muted">+91</span>
+            {mode === "email" ? (
+              <label className="grid gap-1.5">
+                <span className="text-xs font-bold text-slate-700">Email Address *</span>
                 <input
-                  inputMode="numeric"
-                  maxLength={10}
+                  type="email"
                   required
                   autoFocus
-                  value={phone}
+                  value={email}
                   onChange={(event) => {
-                    setPhone(event.target.value.replace(/\D/g, "").slice(0, 10));
+                    setEmail(event.target.value);
                     if (error) setError(null);
                   }}
-                  placeholder="9876543210"
-                  className="w-full bg-transparent py-3 text-sm outline-none font-medium"
+                  placeholder="name@gmail.com"
+                  className="field bg-white"
                 />
-              </div>
-            </label>
+              </label>
+            ) : (
+              <label className="grid gap-1.5">
+                <span className="text-xs font-bold text-slate-700">Mobile Number *</span>
+                <div className="flex items-center gap-2 rounded-xl border border-line bg-white px-3 focus-within:border-brand-600">
+                  <span className="text-sm font-semibold text-muted">+91</span>
+                  <input
+                    inputMode="numeric"
+                    maxLength={10}
+                    required
+                    autoFocus
+                    value={phone}
+                    onChange={(event) => {
+                      setPhone(event.target.value.replace(/\D/g, "").slice(0, 10));
+                      if (error) setError(null);
+                    }}
+                    placeholder="9876543210"
+                    className="w-full bg-transparent py-3 text-sm outline-none font-medium"
+                  />
+                </div>
+              </label>
+            )}
 
             <label className="grid gap-1.5">
               <span className="text-xs font-bold text-slate-700">
@@ -207,11 +282,17 @@ function LoginFlow() {
 
             <button
               type="submit"
-              disabled={!isValidIndianMobile || busy}
+              disabled={(mode === "email" ? !isValidEmail : !isValidIndianMobile) || busy}
               className="btn btn-primary py-3 text-sm font-bold disabled:opacity-50 mt-1 shadow-md"
             >
               {busy ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : null}
-              {busy ? "Sending SMS OTP..." : "Get Verification Code"}{" "}
+              {busy
+                ? mode === "email"
+                  ? "Sending OTP to Gmail..."
+                  : "Sending Verification Code..."
+                : mode === "email"
+                  ? "Send OTP to Gmail"
+                  : "Get Verification Code"}{" "}
               {!busy && <ArrowRight className="h-4 w-4 ml-1" aria-hidden />}
             </button>
           </form>
@@ -220,7 +301,11 @@ function LoginFlow() {
             <div>
               <h2 className="text-xl font-bold text-ink">Enter Verification Code</h2>
               <p className="text-xs text-muted mt-1 leading-relaxed">
-                A 6-digit SMS code was sent to <strong className="text-ink">+91 {phone}</strong>. It expires in 5 minutes.
+                A 6-digit code was sent to{" "}
+                <strong className="text-ink">{mode === "email" ? email : `+91 ${phone}`}</strong>.{" "}
+                {mode === "email"
+                  ? "Please check your inbox or spam folder."
+                  : "It expires in 5 minutes."}
               </p>
             </div>
 
@@ -232,7 +317,7 @@ function LoginFlow() {
             )}
 
             <label className="grid gap-1.5">
-              <span className="text-xs font-bold text-slate-700">6-Digit SMS OTP</span>
+              <span className="text-xs font-bold text-slate-700">6-Digit Code</span>
               <input
                 inputMode="numeric"
                 maxLength={6}
@@ -278,7 +363,7 @@ function LoginFlow() {
                   setStatusMessage(null);
                 }}
               >
-                Change Number
+                Change {mode === "email" ? "Email" : "Number"}
               </button>
               <button
                 type="button"

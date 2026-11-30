@@ -450,6 +450,10 @@ export default function CheckoutPage() {
           return;
         }
 
+        const rawContact =
+          selectedAddress?.contactPhone || form.contactPhone || user?.phone || "";
+        const sanitizedPhone = rawContact.replace(/\D/g, "").slice(-10);
+
         const options = {
           key: payJson.data.keyId,
           amount: payJson.data.amount,
@@ -458,9 +462,9 @@ export default function CheckoutPage() {
           description: `Order #${json.data.orderNumber} - Fresh Veggies & Salads`,
           order_id: payJson.data.razorpayOrderId,
           prefill: {
-            name: form.contactName || user?.fullName || "Customer",
-            contact: form.contactPhone || user?.phone || "9840532826",
-            email: user?.email || "customer@veggieflick.in",
+            name: selectedAddress?.contactName || form.contactName || user?.fullName || "Customer",
+            ...(sanitizedPhone.length === 10 ? { contact: sanitizedPhone } : {}),
+            ...(user?.email ? { email: user.email } : {}),
             method: activeMethod,
           },
           config: {
@@ -485,7 +489,7 @@ export default function CheckoutPage() {
             orderId: json.data.orderId,
             hub: "K.K. Nagar Central Hub",
             selectedSubMethod: razorpaySubMethod,
-            selectedUpiApp: razorpaySubMethod === "upi" ? selectedUpiApp : undefined,
+            ...(razorpaySubMethod === "upi" ? { selectedUpiApp } : {}),
           },
           theme: {
             color: "#059669",
@@ -532,6 +536,18 @@ export default function CheckoutPage() {
           setError((failResponse.error?.description || "Payment was not completed.") + " Please retry with Razorpay or choose Cash on Delivery.");
         });
         rzp.open();
+        return;
+      }
+
+      // Gateway error vs unconfigured Razorpay keys
+      if (!payJson?.success) {
+        setBusy(false);
+        const gatewayMsg =
+          payJson?.error?.message ||
+          "Could not initialize Razorpay checkout. You can retry payment from your Order page.";
+        setError(gatewayMsg);
+        notify(gatewayMsg, "error");
+        router.push(`/orders/${json.data.orderId}?placed=1`);
         return;
       }
 

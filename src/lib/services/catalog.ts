@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, gte, ilike, lte, ne, or, sql, count } from "drizzle-orm";
+import { and, asc, desc, eq, gte, ilike, inArray, lte, ne, or, sql, count } from "drizzle-orm";
 import { db } from "@/db";
 import {
   categories,
@@ -17,6 +17,18 @@ import { ALL_PRODUCTS, CORE_CATEGORIES, getLiveProductsList } from "@/lib/data/a
 function isUUID(str: string): boolean {
   return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(str);
 }
+
+export type ProductCardVariant = {
+  id: string;
+  variantName: string;
+  weight: number;
+  unit: string;
+  mrp: number;
+  sellingPrice: number;
+  discountPercentage: number;
+  availableStock: number;
+  isDefault: boolean;
+};
 
 export type ProductCard = {
   id: string;
@@ -46,6 +58,7 @@ export type ProductCard = {
   availableStock: number;
   imageUrl?: string | null;
   customIngredients?: string[];
+  variants?: ProductCardVariant[];
 };
 
 const cardColumns = {
@@ -287,6 +300,58 @@ export async function listProducts(query: ProductQuery) {
           uniqueItems.push(mapCard(row as any));
         }
       }
+
+      // Attach all active pack variants (sorted 100g -> 250g -> 500g -> 1kg) from PostgreSQL
+      try {
+        const prodIds = uniqueItems.map((u) => u.id);
+        const variantRows = await db
+          .select({
+            id: productVariants.id,
+            productId: productVariants.productId,
+            variantName: productVariants.variantName,
+            weight: productVariants.weight,
+            unit: productVariants.unit,
+            mrp: productVariants.mrp,
+            sellingPrice: productVariants.sellingPrice,
+            discountPercentage: productVariants.discountPercentage,
+            isDefault: productVariants.isDefault,
+            availableStock: inventory.availableStock,
+          })
+          .from(productVariants)
+          .leftJoin(inventory, eq(inventory.variantId, productVariants.id))
+          .where(and(inArray(productVariants.productId, prodIds), eq(productVariants.status, "active")))
+          .orderBy(asc(productVariants.weight), asc(productVariants.sellingPrice));
+
+        const variantsMap = new Map<string, ProductCardVariant[]>();
+        for (const v of variantRows) {
+          const sell = toNumber(v.sellingPrice);
+          const m = toNumber(v.mrp);
+          const disc = m > sell ? Math.round(((m - sell) / m) * 100) : toNumber(v.discountPercentage);
+          const list = variantsMap.get(v.productId) ?? [];
+          list.push({
+            id: v.id,
+            variantName: v.variantName,
+            weight: toNumber(v.weight),
+            unit: v.unit,
+            mrp: m,
+            sellingPrice: sell,
+            discountPercentage: disc,
+            availableStock: v.availableStock ?? 0,
+            isDefault: Boolean(v.isDefault),
+          });
+          variantsMap.set(v.productId, list);
+        }
+
+        for (const item of uniqueItems) {
+          const itemVariants = variantsMap.get(item.id);
+          if (itemVariants && itemVariants.length > 0) {
+            item.variants = itemVariants;
+          }
+        }
+      } catch (varErr) {
+        console.warn("listProducts variants attach warning:", varErr);
+      }
+
       return { items: uniqueItems, total: Number(total ?? uniqueItems.length) };
     }
   } catch (err) {
@@ -544,7 +609,7 @@ export async function getProductBySlug(slug: string) {
         .from(productVariants)
         .leftJoin(inventory, eq(inventory.variantId, productVariants.id))
         .where(and(eq(productVariants.productId, row.product.id), eq(productVariants.status, "active")))
-        .orderBy(desc(productVariants.isDefault), asc(productVariants.sellingPrice));
+        .orderBy(asc(productVariants.weight), asc(productVariants.sellingPrice));
 
       const images = await db
         .select()
@@ -736,6 +801,7 @@ export async function getRelatedProducts(categorySlug: string, excludeId: string
         and(eq(productVariants.productId, products.id), eq(productVariants.isDefault, true)),
       )
       .leftJoin(inventory, eq(inventory.variantId, productVariants.id))
+      .leftJoin(productImages, and(eq(productImages.productId, products.id), eq(productImages.isPrimary, true)))
       .where(
         and(eq(products.status, "active"), eq(categories.slug, categorySlug), ne(products.id, excludeId)),
       )

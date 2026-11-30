@@ -22,6 +22,7 @@ import {
 } from "lucide-react";
 import { BACK_OFFICE_ROLES, getSession } from "@/lib/auth";
 import {
+  getCatalogOverview,
   getCustomerSegments,
   getDashboardStats,
   getInventoryAlerts,
@@ -38,13 +39,14 @@ export default async function AdminDashboardPage() {
   const session = await getSession();
   if (!session || !BACK_OFFICE_ROLES.includes(session.role)) redirect("/admin/login");
 
-  const [stats, trend, topProducts, alerts, recentOrders, segments] = await Promise.all([
+  const [stats, trend, topProducts, alerts, recentOrders, segments, catalogOverview] = await Promise.all([
     getDashboardStats(),
     getRevenueTrend(7),
     getTopProducts(6),
     getInventoryAlerts(6),
     getRecentOrders(6),
     getCustomerSegments(),
+    getCatalogOverview(6),
   ]);
 
   const cards = [
@@ -221,6 +223,56 @@ export default async function AdminDashboardPage() {
         </section>
       </div>
 
+
+      {/* Catalog & Weight Pricing Overview */}
+      <section className="card p-5">
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 className="text-base font-extrabold text-slate-900">
+              Catalog &amp; Weight Pricing Overview ({catalogOverview.activeProducts} Active Products)
+            </h2>
+            <p className="text-xs text-muted">
+              Latest saved images &amp; gram packs (100g, 250g, 500g, 1kg) synced straight from PostgreSQL
+            </p>
+          </div>
+          <Link href="/admin/catalog" className="btn btn-outline btn-sm text-xs font-bold">
+            Edit Catalog &amp; Prices →
+          </Link>
+        </div>
+        {catalogOverview.recentProducts.length === 0 ? (
+          <p className="text-sm text-muted">No catalog updates found.</p>
+        ) : (
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            {catalogOverview.recentProducts.map((item) => (
+              <div
+                key={item.id}
+                className="flex items-start gap-3 rounded-xl border border-slate-200 bg-surface p-3"
+              >
+                <div className="h-12 w-12 shrink-0 overflow-hidden rounded-lg border border-slate-200 bg-white flex items-center justify-center">
+                  {item.imageUrl ? (
+                    <img src={item.imageUrl} alt={item.name} className="h-full w-full object-cover" />
+                  ) : (
+                    <ImageIcon className="h-5 w-5 text-slate-300" />
+                  )}
+                </div>
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-xs font-extrabold text-slate-900">{item.name}</p>
+                  <div className="mt-1.5 flex flex-wrap gap-1">
+                    {item.variants.map((v, idx) => (
+                      <span
+                        key={idx}
+                        className="rounded border border-emerald-200 bg-emerald-50 px-1.5 py-0.5 text-[10px] font-bold text-emerald-900"
+                      >
+                        {v.variantName}: {formatINR(v.price)}
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </section>
 
       {/* Customer Segments */}
       <section className="card p-5">

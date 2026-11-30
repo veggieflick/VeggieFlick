@@ -18,7 +18,8 @@ import {
   Scissors,
   Scale,
 } from "lucide-react";
-import { upsertStoredProduct } from "@/lib/catalog-store";
+
+type PackKey = "100g" | "250g" | "500g" | "1kg";
 
 type Product = {
   id: string;
@@ -44,6 +45,8 @@ type Product = {
   availableStock: number;
   imageUrl?: string | null;
   customIngredients?: string[];
+  price100?: number;
+  mrp100?: number;
   price250?: number;
   mrp250?: number;
   price500?: number;
@@ -52,6 +55,21 @@ type Product = {
   mrp1kg?: number;
   price2kg?: number;
   mrp2kg?: number;
+  hasSaved100?: boolean;
+  hasSaved250?: boolean;
+  hasSaved500?: boolean;
+  hasSaved1kg?: boolean;
+  _dirtyPacks?: Partial<Record<PackKey, boolean>>;
+  variants?: Array<{
+    variantId: string;
+    variantName: string;
+    weight: number;
+    unit: string;
+    price: number;
+    mrp: number;
+    isDefault: boolean;
+    availableStock: number;
+  }>;
 };
 
 export function getCategoryDisplayName(catName?: string): string {
@@ -110,14 +128,20 @@ export default function AdminCatalogPage() {
     isCutVegetable: false,
     customIngredients: [] as string[],
     newIngredientInput: "",
-    price250: 79,
-    mrp250: 99,
-    price500: 149,
-    mrp500: 180,
-    price1kg: 279,
-    mrp1kg: 330,
+    price100: "" as number | "",
+    mrp100: "" as number | "",
+    price250: "" as number | "",
+    mrp250: "" as number | "",
+    price500: "" as number | "",
+    mrp500: "" as number | "",
+    price1kg: "" as number | "",
+    mrp1kg: "" as number | "",
     price2kg: 249,
     mrp2kg: 310,
+    suggested100: 15,
+    suggested250: 35,
+    suggested500: 65,
+    suggested1kg: 120,
   });
 
   const showMessage = useCallback((text: string, type: "success" | "error") => {
@@ -172,51 +196,78 @@ export default function AdminCatalogPage() {
     );
   };
 
+  const handlePackInlineChange = (
+    id: string,
+    pack: PackKey,
+    field: "price100" | "price250" | "price500" | "price1kg",
+    value: string
+  ) => {
+    const numVal = value.trim() === "" ? undefined : Number(value);
+    setProducts((prev) =>
+      prev.map((p) => {
+        if (p.id !== id) return p;
+        return {
+          ...p,
+          [field]: numVal,
+          _dirtyPacks: { ...(p._dirtyPacks || {}), [pack]: true },
+        };
+      })
+    );
+  };
+
   // Direct Per-Product Save Button Click
   const handleSaveProduct = async (product: Product) => {
     setSavingId(product.id);
     try {
+      const payload: Record<string, unknown> = {
+        name: product.name,
+        tamilName: product.tamilName,
+        price: product.price,
+        mrp: product.mrp,
+        stock: product.availableStock,
+        categoryName: product.categoryName,
+        variantName: product.variantName,
+        imageUrl: product.imageUrl,
+        isOrganic: product.isOrganic,
+        isBestSeller: product.isBestSeller,
+        isFreshToday: product.isFreshToday,
+        isCutVegetable: product.isCutVegetable,
+      };
+
+      const packMap: Array<{
+        key: PackKey;
+        priceKey: "price100" | "price250" | "price500" | "price1kg";
+        mrpKey: "mrp100" | "mrp250" | "mrp500" | "mrp1kg";
+        savedKey: "hasSaved100" | "hasSaved250" | "hasSaved500" | "hasSaved1kg";
+      }> = [
+        { key: "100g", priceKey: "price100", mrpKey: "mrp100", savedKey: "hasSaved100" },
+        { key: "250g", priceKey: "price250", mrpKey: "mrp250", savedKey: "hasSaved250" },
+        { key: "500g", priceKey: "price500", mrpKey: "mrp500", savedKey: "hasSaved500" },
+        { key: "1kg", priceKey: "price1kg", mrpKey: "mrp1kg", savedKey: "hasSaved1kg" },
+      ];
+
+      for (const spec of packMap) {
+        const val = product[spec.priceKey];
+        if ((product[spec.savedKey] || product._dirtyPacks?.[spec.key]) && val && val > 0) {
+          payload[spec.priceKey] = Number(val);
+          if (product[spec.mrpKey] && Number(product[spec.mrpKey]) >= Number(val)) {
+            payload[spec.mrpKey] = Number(product[spec.mrpKey]);
+          }
+        }
+      }
+
       const res = await fetch(`/api/v1/admin/products/${product.id}`, {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          name: product.name,
-          tamilName: product.tamilName,
-          price: product.price,
-          mrp: product.mrp,
-          stock: product.availableStock,
-          categoryName: product.categoryName,
-          variantName: product.variantName,
-          imageUrl: product.imageUrl,
-          isOrganic: product.isOrganic,
-          isBestSeller: product.isBestSeller,
-          isFreshToday: product.isFreshToday,
-          isCutVegetable: product.isCutVegetable,
-        }),
+        body: JSON.stringify(payload),
       });
 
       const data = await res.json();
       if (data.success) {
-        upsertStoredProduct({
-          id: product.id,
-          name: product.name,
-          tamilName: product.tamilName,
-          slug: product.slug,
-          sku: product.sku,
-          emoji: product.emoji,
-          status: product.status || "active",
-          categoryName: product.categoryName,
-          price: String(product.price),
-          mrp: String(product.mrp),
-          stock: product.availableStock,
-          imageUrl: product.imageUrl,
-          isOrganic: product.isOrganic,
-          isBestSeller: product.isBestSeller,
-          isFeatured: product.isFeatured,
-        });
         setSavedSuccessId(product.id);
         setTimeout(() => setSavedSuccessId(null), 3000);
-        showMessage(`Saved "${product.name}" to Supabase DB & Server!`, "success");
+        showMessage(`Saved "${product.name}" permanently to PostgreSQL DB!`, "success");
+        await fetchProducts();
       } else {
         throw new Error(data.error || "Save failed");
       }
@@ -282,14 +333,20 @@ export default function AdminCatalogPage() {
       isCutVegetable: false,
       customIngredients: [],
       newIngredientInput: "",
-      price250: 79,
-      mrp250: 99,
-      price500: 149,
-      mrp500: 180,
-      price1kg: 279,
-      mrp1kg: 330,
+      price100: "",
+      mrp100: "",
+      price250: "",
+      mrp250: "",
+      price500: 35,
+      mrp500: 45,
+      price1kg: "",
+      mrp1kg: "",
       price2kg: 249,
       mrp2kg: 310,
+      suggested100: 15,
+      suggested250: 25,
+      suggested500: 35,
+      suggested1kg: 65,
     });
     setIsModalOpen(true);
   };
@@ -373,14 +430,20 @@ export default function AdminCatalogPage() {
       isCutVegetable: p.isCutVegetable,
       customIngredients: initialIngredients,
       newIngredientInput: "",
-      price250: p.price250 ?? (isSalad ? p.price : 79),
-      mrp250: p.mrp250 ?? (isSalad ? p.mrp : 99),
-      price500: p.price500 ?? (isCombo ? Math.round(p.price * 0.6) : p.price >= 75 ? 149 : 129),
-      mrp500: p.mrp500 ?? (isCombo ? Math.round(p.mrp * 0.6) : p.price >= 75 ? 180 : 160),
-      price1kg: p.price1kg ?? (isCombo ? p.price : p.price >= 75 ? 279 : 239),
-      mrp1kg: p.mrp1kg ?? (isCombo ? p.mrp : p.price >= 75 ? 330 : 290),
+      price100: p.hasSaved100 && p.price100 ? p.price100 : "",
+      mrp100: p.hasSaved100 && p.mrp100 ? p.mrp100 : "",
+      price250: p.hasSaved250 && p.price250 ? p.price250 : "",
+      mrp250: p.hasSaved250 && p.mrp250 ? p.mrp250 : "",
+      price500: p.hasSaved500 && p.price500 ? p.price500 : "",
+      mrp500: p.hasSaved500 && p.mrp500 ? p.mrp500 : "",
+      price1kg: p.hasSaved1kg && p.price1kg ? p.price1kg : "",
+      mrp1kg: p.hasSaved1kg && p.mrp1kg ? p.mrp1kg : "",
       price2kg: p.price2kg ?? (isCombo ? Math.round(p.price * 1.95) : 249),
       mrp2kg: p.mrp2kg ?? (isCombo ? Math.round(p.mrp * 1.95) : 310),
+      suggested100: p.price100 ?? Math.max(10, Math.round(p.price * 0.25)),
+      suggested250: p.price250 ?? Math.max(15, Math.round(p.price * 0.55)),
+      suggested500: p.price500 ?? p.price,
+      suggested1kg: p.price1kg ?? Math.round(p.price * 1.9),
     });
     setIsModalOpen(true);
   };
@@ -392,13 +455,25 @@ export default function AdminCatalogPage() {
       return;
     }
 
+    const cleanBody: Record<string, unknown> = {
+      ...formData,
+      price100: formData.price100 !== "" && Number(formData.price100) > 0 ? Number(formData.price100) : undefined,
+      mrp100: formData.mrp100 !== "" && Number(formData.mrp100) > 0 ? Number(formData.mrp100) : undefined,
+      price250: formData.price250 !== "" && Number(formData.price250) > 0 ? Number(formData.price250) : undefined,
+      mrp250: formData.mrp250 !== "" && Number(formData.mrp250) > 0 ? Number(formData.mrp250) : undefined,
+      price500: formData.price500 !== "" && Number(formData.price500) > 0 ? Number(formData.price500) : undefined,
+      mrp500: formData.mrp500 !== "" && Number(formData.mrp500) > 0 ? Number(formData.mrp500) : undefined,
+      price1kg: formData.price1kg !== "" && Number(formData.price1kg) > 0 ? Number(formData.price1kg) : undefined,
+      mrp1kg: formData.mrp1kg !== "" && Number(formData.mrp1kg) > 0 ? Number(formData.mrp1kg) : undefined,
+    };
+
     setSubmitting(true);
     try {
       if (editingProduct) {
         const res = await fetch(`/api/v1/admin/products/${editingProduct.id}`, {
           method: "PUT",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(formData),
+          body: JSON.stringify(cleanBody),
         });
         const data = await res.json();
         if (data.success) {
@@ -412,7 +487,7 @@ export default function AdminCatalogPage() {
         const res = await fetch("/api/v1/admin/products", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(formData),
+          body: JSON.stringify(cleanBody),
         });
         const data = await res.json();
         if (data.success) {
@@ -599,8 +674,8 @@ export default function AdminCatalogPage() {
                 <tr>
                   <th className="px-4 py-3.5">Image & Product</th>
                   <th className="px-4 py-3.5">Category</th>
-                  <th className="px-4 py-3.5">Selling Price (₹)</th>
-                  <th className="px-4 py-3.5">MRP (₹)</th>
+                  <th className="px-4 py-3.5">Gram Packs Pricing (₹)</th>
+                  <th className="px-4 py-3.5">Default ₹ / MRP</th>
                   <th className="px-4 py-3.5">Stock</th>
                   <th className="px-4 py-3.5">Flags</th>
                   <th className="px-4 py-3.5 text-right">Save & Actions</th>
@@ -673,29 +748,70 @@ export default function AdminCatalogPage() {
                         </select>
                       </td>
 
-                      {/* Price */}
+                      {/* Gram Pack Prices (100g, 250g, 500g, 1kg) */}
                       <td className="px-4 py-3">
-                        <div className="relative w-24">
-                          <span className="absolute left-2.5 top-1.5 text-xs font-bold text-slate-400">₹</span>
-                          <input
-                            type="number"
-                            value={p.price}
-                            onChange={(e) => handleInlineChange(p.id, "price", Number(e.target.value))}
-                            className="w-full rounded border border-slate-200 bg-white pl-6 pr-2 py-1 text-sm font-bold text-emerald-800 focus:border-emerald-500 focus:outline-none"
-                          />
+                        <div className="grid grid-cols-2 gap-1.5 min-w-[180px]">
+                          {(
+                            [
+                              ["100g", "100g", "price100", "hasSaved100"],
+                              ["250g", "250g", "price250", "hasSaved250"],
+                              ["500g", "500g", "price500", "hasSaved500"],
+                              ["1kg", "1kg", "price1kg", "hasSaved1kg"],
+                            ] as const
+                          ).map(([packKey, label, field, savedField]) => {
+                            const isLive = Boolean(p[savedField]);
+                            const isDirty = Boolean(p._dirtyPacks?.[packKey]);
+                            const displayVal = isLive || isDirty ? (p[field] ?? "") : "";
+                            return (
+                              <div key={packKey} className="flex items-center gap-1">
+                                <span
+                                  className={`w-9 text-[10px] font-bold ${
+                                    isLive || isDirty ? "text-emerald-800" : "text-slate-400"
+                                  }`}
+                                >
+                                  {label}
+                                </span>
+                                <input
+                                  type="number"
+                                  min={0}
+                                  placeholder={p[field] ? String(p[field]) : "₹"}
+                                  value={displayVal}
+                                  onChange={(e) => handlePackInlineChange(p.id, packKey, field, e.target.value)}
+                                  className={`w-14 rounded border px-1.5 py-0.5 text-xs focus:border-emerald-500 focus:outline-none ${
+                                    isLive || isDirty
+                                      ? "border-emerald-300 bg-emerald-50/40 font-bold text-emerald-900"
+                                      : "border-slate-200 bg-white text-slate-600"
+                                  }`}
+                                />
+                              </div>
+                            );
+                          })}
                         </div>
                       </td>
 
-                      {/* MRP */}
+                      {/* Default Price & MRP */}
                       <td className="px-4 py-3">
-                        <div className="relative w-24">
-                          <span className="absolute left-2.5 top-1.5 text-xs text-slate-400">₹</span>
-                          <input
-                            type="number"
-                            value={p.mrp}
-                            onChange={(e) => handleInlineChange(p.id, "mrp", Number(e.target.value))}
-                            className="w-full rounded border border-slate-200 bg-white pl-6 pr-2 py-1 text-sm text-slate-500 focus:border-emerald-500 focus:outline-none"
-                          />
+                        <div className="flex flex-col gap-1 w-24">
+                          <div className="relative">
+                            <span className="absolute left-2 top-1 text-[11px] font-bold text-slate-400">₹</span>
+                            <input
+                              type="number"
+                              title="Default Selling Price"
+                              value={p.price}
+                              onChange={(e) => handleInlineChange(p.id, "price", Number(e.target.value))}
+                              className="w-full rounded border border-slate-200 bg-white pl-5 pr-1.5 py-0.5 text-xs font-bold text-emerald-800 focus:border-emerald-500 focus:outline-none"
+                            />
+                          </div>
+                          <div className="relative">
+                            <span className="absolute left-2 top-1 text-[11px] text-slate-400">MRP</span>
+                            <input
+                              type="number"
+                              title="Default MRP"
+                              value={p.mrp}
+                              onChange={(e) => handleInlineChange(p.id, "mrp", Number(e.target.value))}
+                              className="w-full rounded border border-slate-200 bg-white pl-9 pr-1.5 py-0.5 text-[11px] text-slate-500 focus:border-emerald-500 focus:outline-none"
+                            />
+                          </div>
                         </div>
                       </td>
 
@@ -989,109 +1105,208 @@ export default function AdminCatalogPage() {
                 </div>
               </div>
 
-              {/* Salad Dynamic Weights & Ingredients Section (Only for Salads) */}
-              {(formData.categoryName.toLowerCase().includes("salad") || formData.name.toLowerCase().includes("salad")) && (
-                <div className="space-y-4 rounded-2xl border border-emerald-200 bg-emerald-50/50 p-4">
-                  {/* Grams & Pricing Editor */}
-                  <div>
-                    <div className="flex items-center justify-between mb-2">
-                      <h4 className="text-xs font-black uppercase tracking-wider text-emerald-950 flex items-center gap-1.5">
-                        <Scale className="h-4 w-4 text-emerald-700" />
-                        Pack Sizes & Dynamic Pricing (250g, 500g, 1kg)
-                      </h4>
+              {/* Universal Pack Sizes & Independent Pricing Section (100g, 250g, 500g, 1kg) */}
+              <div className="space-y-4 rounded-2xl border border-emerald-200 bg-emerald-50/50 p-4">
+                <div>
+                  <div className="flex flex-wrap items-center justify-between gap-2 mb-2.5">
+                    <h4 className="text-xs font-black uppercase tracking-wider text-emerald-950 flex items-center gap-1.5">
+                      <Scale className="h-4 w-4 text-emerald-700" />
+                      Pack Sizes &amp; Independent Pricing (100g, 250g, 500g, 1kg)
+                    </h4>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setFormData({
+                            ...formData,
+                            price100: formData.price100 || formData.suggested100,
+                            mrp100: formData.mrp100 || Math.round(formData.suggested100 * 1.25),
+                            price250: formData.price250 || formData.suggested250,
+                            mrp250: formData.mrp250 || Math.round(formData.suggested250 * 1.25),
+                            price500: formData.price500 || formData.suggested500,
+                            mrp500: formData.mrp500 || Math.round(formData.suggested500 * 1.2),
+                            price1kg: formData.price1kg || formData.suggested1kg,
+                            mrp1kg: formData.mrp1kg || Math.round(formData.suggested1kg * 1.2),
+                          })
+                        }
+                        className="text-[10px] font-bold text-emerald-900 bg-emerald-100 hover:bg-emerald-200 px-2.5 py-1 rounded-full border border-emerald-300 transition"
+                      >
+                        Fill Suggested Weights
+                      </button>
                       <span className="text-[10px] font-bold text-emerald-800 bg-white px-2 py-0.5 rounded-full border border-emerald-300">
-                        Storefront Live Sync
+                        PostgreSQL Live Sync
                       </span>
                     </div>
+                  </div>
 
-                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                      {/* 250g */}
-                      <div className="rounded-xl border border-emerald-200 bg-white p-3 shadow-xs">
-                        <span className="block text-xs font-black text-slate-800">250g Pack</span>
-                        <span className="text-[10px] text-slate-500 block mb-2">Base Pack</span>
-                        <div className="space-y-1.5">
-                          <div>
-                            <label className="text-[10px] font-bold text-slate-600 block">Selling Price (₹)</label>
-                            <input
-                              type="number"
-                              value={formData.price250}
-                              onChange={(e) => {
-                                const val = Number(e.target.value);
-                                setFormData({ ...formData, price250: val, price: val });
-                              }}
-                              className="w-full rounded border border-slate-200 px-2 py-1 text-xs font-black text-emerald-800 focus:outline-none"
-                            />
-                          </div>
-                          <div>
-                            <label className="text-[10px] font-bold text-slate-400 block">MRP (₹)</label>
-                            <input
-                              type="number"
-                              value={formData.mrp250}
-                              onChange={(e) => {
-                                const val = Number(e.target.value);
-                                setFormData({ ...formData, mrp250: val, mrp: val });
-                              }}
-                              className="w-full rounded border border-slate-200 px-2 py-1 text-xs text-slate-500 focus:outline-none"
-                            />
-                          </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                    {/* 100g */}
+                    <div className="rounded-xl border border-emerald-200 bg-white p-3 shadow-xs">
+                      <span className="block text-xs font-black text-slate-800">100g Pack</span>
+                      <span className="text-[10px] text-slate-500 block mb-2">Mini / Trial Pack</span>
+                      <div className="space-y-1.5">
+                        <div>
+                          <label className="text-[10px] font-bold text-slate-600 block">Selling Price (₹)</label>
+                          <input
+                            type="number"
+                            min={0}
+                            placeholder={`e.g. ${formData.suggested100}`}
+                            value={formData.price100}
+                            onChange={(e) =>
+                              setFormData({
+                                ...formData,
+                                price100: e.target.value === "" ? "" : Number(e.target.value),
+                              })
+                            }
+                            className="w-full rounded border border-slate-200 px-2 py-1 text-xs font-black text-emerald-800 focus:outline-none"
+                          />
+                        </div>
+                        <div>
+                          <label className="text-[10px] font-bold text-slate-400 block">MRP (₹)</label>
+                          <input
+                            type="number"
+                            min={0}
+                            placeholder="Optional"
+                            value={formData.mrp100}
+                            onChange={(e) =>
+                              setFormData({
+                                ...formData,
+                                mrp100: e.target.value === "" ? "" : Number(e.target.value),
+                              })
+                            }
+                            className="w-full rounded border border-slate-200 px-2 py-1 text-xs text-slate-500 focus:outline-none"
+                          />
                         </div>
                       </div>
+                    </div>
 
-                      {/* 500g */}
-                      <div className="rounded-xl border border-emerald-200 bg-white p-3 shadow-xs">
-                        <span className="block text-xs font-black text-slate-800">500g Pack</span>
-                        <span className="text-[10px] text-slate-500 block mb-2">Medium Pack</span>
-                        <div className="space-y-1.5">
-                          <div>
-                            <label className="text-[10px] font-bold text-slate-600 block">Selling Price (₹)</label>
-                            <input
-                              type="number"
-                              value={formData.price500}
-                              onChange={(e) => setFormData({ ...formData, price500: Number(e.target.value) })}
-                              className="w-full rounded border border-slate-200 px-2 py-1 text-xs font-black text-emerald-800 focus:outline-none"
-                            />
-                          </div>
-                          <div>
-                            <label className="text-[10px] font-bold text-slate-400 block">MRP (₹)</label>
-                            <input
-                              type="number"
-                              value={formData.mrp500}
-                              onChange={(e) => setFormData({ ...formData, mrp500: Number(e.target.value) })}
-                              className="w-full rounded border border-slate-200 px-2 py-1 text-xs text-slate-500 focus:outline-none"
-                            />
-                          </div>
+                    {/* 250g */}
+                    <div className="rounded-xl border border-emerald-200 bg-white p-3 shadow-xs">
+                      <span className="block text-xs font-black text-slate-800">250g Pack</span>
+                      <span className="text-[10px] text-slate-500 block mb-2">Standard Small</span>
+                      <div className="space-y-1.5">
+                        <div>
+                          <label className="text-[10px] font-bold text-slate-600 block">Selling Price (₹)</label>
+                          <input
+                            type="number"
+                            min={0}
+                            placeholder={`e.g. ${formData.suggested250}`}
+                            value={formData.price250}
+                            onChange={(e) =>
+                              setFormData({
+                                ...formData,
+                                price250: e.target.value === "" ? "" : Number(e.target.value),
+                              })
+                            }
+                            className="w-full rounded border border-slate-200 px-2 py-1 text-xs font-black text-emerald-800 focus:outline-none"
+                          />
+                        </div>
+                        <div>
+                          <label className="text-[10px] font-bold text-slate-400 block">MRP (₹)</label>
+                          <input
+                            type="number"
+                            min={0}
+                            placeholder="Optional"
+                            value={formData.mrp250}
+                            onChange={(e) =>
+                              setFormData({
+                                ...formData,
+                                mrp250: e.target.value === "" ? "" : Number(e.target.value),
+                              })
+                            }
+                            className="w-full rounded border border-slate-200 px-2 py-1 text-xs text-slate-500 focus:outline-none"
+                          />
                         </div>
                       </div>
+                    </div>
 
-                      {/* 1kg */}
-                      <div className="rounded-xl border border-emerald-200 bg-white p-3 shadow-xs">
-                        <span className="block text-xs font-black text-slate-800">1 kg Pack</span>
-                        <span className="text-[10px] text-slate-500 block mb-2">Family Pack</span>
-                        <div className="space-y-1.5">
-                          <div>
-                            <label className="text-[10px] font-bold text-slate-600 block">Selling Price (₹)</label>
-                            <input
-                              type="number"
-                              value={formData.price1kg}
-                              onChange={(e) => setFormData({ ...formData, price1kg: Number(e.target.value) })}
-                              className="w-full rounded border border-slate-200 px-2 py-1 text-xs font-black text-emerald-800 focus:outline-none"
-                            />
-                          </div>
-                          <div>
-                            <label className="text-[10px] font-bold text-slate-400 block">MRP (₹)</label>
-                            <input
-                              type="number"
-                              value={formData.mrp1kg}
-                              onChange={(e) => setFormData({ ...formData, mrp1kg: Number(e.target.value) })}
-                              className="w-full rounded border border-slate-200 px-2 py-1 text-xs text-slate-500 focus:outline-none"
-                            />
-                          </div>
+                    {/* 500g */}
+                    <div className="rounded-xl border border-emerald-200 bg-white p-3 shadow-xs">
+                      <span className="block text-xs font-black text-slate-800">500g Pack</span>
+                      <span className="text-[10px] text-slate-500 block mb-2">Medium Pack</span>
+                      <div className="space-y-1.5">
+                        <div>
+                          <label className="text-[10px] font-bold text-slate-600 block">Selling Price (₹)</label>
+                          <input
+                            type="number"
+                            min={0}
+                            placeholder={`e.g. ${formData.suggested500}`}
+                            value={formData.price500}
+                            onChange={(e) =>
+                              setFormData({
+                                ...formData,
+                                price500: e.target.value === "" ? "" : Number(e.target.value),
+                              })
+                            }
+                            className="w-full rounded border border-slate-200 px-2 py-1 text-xs font-black text-emerald-800 focus:outline-none"
+                          />
+                        </div>
+                        <div>
+                          <label className="text-[10px] font-bold text-slate-400 block">MRP (₹)</label>
+                          <input
+                            type="number"
+                            min={0}
+                            placeholder="Optional"
+                            value={formData.mrp500}
+                            onChange={(e) =>
+                              setFormData({
+                                ...formData,
+                                mrp500: e.target.value === "" ? "" : Number(e.target.value),
+                              })
+                            }
+                            className="w-full rounded border border-slate-200 px-2 py-1 text-xs text-slate-500 focus:outline-none"
+                          />
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* 1kg */}
+                    <div className="rounded-xl border border-emerald-200 bg-white p-3 shadow-xs">
+                      <span className="block text-xs font-black text-slate-800">1 kg Pack</span>
+                      <span className="text-[10px] text-slate-500 block mb-2">Family Pack</span>
+                      <div className="space-y-1.5">
+                        <div>
+                          <label className="text-[10px] font-bold text-slate-600 block">Selling Price (₹)</label>
+                          <input
+                            type="number"
+                            min={0}
+                            placeholder={`e.g. ${formData.suggested1kg}`}
+                            value={formData.price1kg}
+                            onChange={(e) =>
+                              setFormData({
+                                ...formData,
+                                price1kg: e.target.value === "" ? "" : Number(e.target.value),
+                              })
+                            }
+                            className="w-full rounded border border-slate-200 px-2 py-1 text-xs font-black text-emerald-800 focus:outline-none"
+                          />
+                        </div>
+                        <div>
+                          <label className="text-[10px] font-bold text-slate-400 block">MRP (₹)</label>
+                          <input
+                            type="number"
+                            min={0}
+                            placeholder="Optional"
+                            value={formData.mrp1kg}
+                            onChange={(e) =>
+                              setFormData({
+                                ...formData,
+                                mrp1kg: e.target.value === "" ? "" : Number(e.target.value),
+                              })
+                            }
+                            className="w-full rounded border border-slate-200 px-2 py-1 text-xs text-slate-500 focus:outline-none"
+                          />
                         </div>
                       </div>
                     </div>
                   </div>
+                </div>
 
-                  {/* Ingredients / Fruits Editor */}
+                {/* Ingredients / Fruits Editor (Only for Salads / Combos) */}
+                {(formData.categoryName.toLowerCase().includes("salad") ||
+                  formData.name.toLowerCase().includes("salad") ||
+                  formData.categoryName.toLowerCase().includes("combo") ||
+                  formData.customIngredients.length > 0) && (
                   <div>
                     <div className="flex items-center justify-between mb-2">
                       <h4 className="text-xs font-black uppercase tracking-wider text-emerald-950 flex items-center gap-1.5">
@@ -1167,8 +1382,8 @@ export default function AdminCatalogPage() {
                       </button>
                     </div>
                   </div>
-                </div>
-              )}
+                )}
+              </div>
 
               {/* Short Description */}
               <div>

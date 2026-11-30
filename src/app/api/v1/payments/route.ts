@@ -12,17 +12,17 @@ export const dynamic = "force-dynamic";
 
 async function getRazorpayCredentials() {
   const paymentConfig = (globalThis as any).__veggieflickPaymentConfig;
-  let keyId = process.env.RAZORPAY_KEY_ID || paymentConfig?.keyId;
-  let keySecret = process.env.RAZORPAY_SECRET || paymentConfig?.secret;
+  let keyId = (process.env.RAZORPAY_KEY_ID || paymentConfig?.keyId || "").trim();
+  let keySecret = (process.env.RAZORPAY_SECRET || paymentConfig?.secret || "").trim();
 
   if (!keyId || !keySecret) {
     try {
       const rows = await db.select().from(appSettings);
       for (const r of rows) {
-        if (r.key === "razorpay_key_id" && !keyId) keyId = r.value;
-        if (r.key === "razorpay_secret" && !keySecret) keySecret = r.value;
+        if (r.key === "razorpay_key_id" && !keyId) keyId = (r.value || "").trim();
+        if (r.key === "razorpay_secret" && !keySecret) keySecret = (r.value || "").trim();
       }
-    } catch (e) {
+    } catch {
       // ignore
     }
   }
@@ -57,6 +57,9 @@ export async function POST(request: Request) {
     if (order.paymentStatus === "paid") throw new ApiError("Order is already paid", 409, "ALREADY_PAID");
 
     const amountPaise = Math.round(toNumber(order.grandTotal) * 100);
+    if (!Number.isFinite(amountPaise) || amountPaise < 100) {
+      throw new ApiError("Online payment requires at least ₹1.00 total.", 400, "INVALID_AMOUNT");
+    }
     const { keyId, keySecret } = await getRazorpayCredentials();
 
     if (keyId && keySecret) {
@@ -69,17 +72,43 @@ export async function POST(request: Request) {
         body: JSON.stringify({
           amount: amountPaise,
           currency: "INR",
-          receipt: order.orderNumber,
-          notes: { orderId: order.id },
+          receipt: String(order.orderNumber).slice(0, 40),
+          notes: { orderId: String(order.id) },
         }),
       });
-      if (!response.ok) throw new ApiError("Payment gateway rejected the request", 502, "GATEWAY_ERROR");
+      if (!response.ok) {
+        const gatewayErr = (await response.json().catch(() => null)) as {
+          error?: { description?: string; code?: string };
+        } | null;
+        const msg = gatewayErr?.error?.description || "Payment gateway rejected the request";
+        console.error("[payments POST] Razorpay order create failed:", response.status, msg);
+        throw new ApiError(`Razorpay error: ${msg}`, 502, "GATEWAY_ERROR");
+      }
       const gatewayOrder = (await response.json()) as { id: string };
-      await db
-        .update(payments)
-        .set({ razorpayOrderId: gatewayOrder.id, updatedAt: new Date() })
+      const [existingPayment] = await db
+        .select({ id: payments.id })
+        .from(payments)
         .where(eq(payments.orderId, order.id))
-        .catch(() => undefined);
+        .limit(1)
+        .catch(() => []);
+      if (existingPayment) {
+        await db
+          .update(payments)
+          .set({ razorpayOrderId: gatewayOrder.id, updatedAt: new Date() })
+          .where(eq(payments.orderId, order.id))
+          .catch(() => undefined);
+      } else {
+        await db
+          .insert(payments)
+          .values({
+            orderId: order.id,
+            paymentGateway: "razorpay",
+            paymentMethod: "upi",
+            paymentStatus: "pending",
+            razorpayOrderId: gatewayOrder.id,
+          })
+          .catch(() => undefined);
+      }
       return ok({
         provider: "razorpay",
         keyId,

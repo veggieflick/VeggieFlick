@@ -2,7 +2,7 @@
 
 import Image from "next/image";
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { Minus, Plus } from "lucide-react";
 import { motion } from "framer-motion";
 import { useApp } from "@/components/providers";
@@ -12,7 +12,18 @@ import { Badge, Rating } from "@/components/ui/primitives";
 import { DynamicIcon } from "@/lib/icons";
 import { CutSelectorModal } from "@/components/cut-selector-modal";
 import { CustomIngredientModal } from "@/components/custom-ingredient-modal";
-import { getStoredCatalogProducts } from "@/lib/catalog-store";
+
+export type ProductCardVariant = {
+  id: string;
+  variantName: string;
+  weight?: number;
+  unit?: string;
+  mrp: number;
+  sellingPrice: number;
+  discountPercentage: number;
+  availableStock: number;
+  isDefault?: boolean;
+};
 
 export type ProductCardData = {
   id: string;
@@ -38,6 +49,7 @@ export type ProductCardData = {
   price: number;
   discountPercentage: number;
   availableStock: number;
+  variants?: ProductCardVariant[];
 };
 
 export function ProductCard({ product, index = 0 }: { product: ProductCardData; index?: number }) {
@@ -45,53 +57,29 @@ export function ProductCard({ product, index = 0 }: { product: ProductCardData; 
   const { isStoreOpen } = useStoreStatus();
   const [cutModalOpen, setCutModalOpen] = useState(false);
   const [customModalOpen, setCustomModalOpen] = useState(false);
-  const [cardData, setCardData] = useState<ProductCardData>(product);
+  const fallbackVariantId =
+    product.variants?.find((v) => v.isDefault)?.id ??
+    product.variants?.[0]?.id ??
+    product.variantId;
+  const [selectedVariantId, setSelectedVariantId] = useState<string | null>(null);
 
-  useEffect(() => {
-    const syncStored = () => {
-      const storedList = getStoredCatalogProducts();
-      if (!storedList.length) return;
-      const match = storedList.find(
-        (p) =>
-          p.id === product.id ||
-          (product.id && p.id && (p.id.includes(product.id) || product.id.includes(p.id))) ||
-          (product.slug && p.slug === product.slug) ||
-          (product.name && p.name && p.name.toLowerCase().trim() === product.name.toLowerCase().trim()) ||
-          (p.sku && product.id && product.id.includes(p.sku))
-      );
-      if (match) {
-        const mrpVal = Number(match.mrp) || product.mrp;
-        const priceVal = Number(match.price) || product.price;
-        const discountVal = mrpVal > priceVal ? Math.round(((mrpVal - priceVal) / mrpVal) * 100) : product.discountPercentage;
-        setCardData({
-          id: product.id,
-          name: match.name || product.name,
-          tamilName: match.tamilName ?? product.tamilName,
-          slug: match.slug || product.slug,
-          emoji: match.emoji || product.emoji,
-          imageUrl: match.imageUrl || (match.images && match.images[0]) || product.imageUrl,
-          shortDescription: match.shortDescription ?? product.shortDescription,
-          isOrganic: match.isOrganic ?? product.isOrganic,
-          isBestSeller: match.isBestSeller ?? product.isBestSeller,
-          isFreshToday: product.isFreshToday,
-          isCutVegetable: product.isCutVegetable,
-          rating: product.rating,
-          ratingCount: product.ratingCount,
-          categorySlug: product.categorySlug,
-          subCategorySlug: product.subCategorySlug,
-          variantId: product.variantId,
-          variantName: match.weight || product.variantName,
-          mrp: mrpVal,
-          price: priceVal,
-          discountPercentage: discountVal,
-          availableStock: match.stock ?? product.availableStock,
-        });
+  const effectiveVariantId =
+    selectedVariantId && product.variants?.some((v) => v.id === selectedVariantId)
+      ? selectedVariantId
+      : fallbackVariantId;
+
+  const activeVariant = product.variants?.find((v) => v.id === effectiveVariantId);
+  const cardData: ProductCardData = activeVariant
+    ? {
+        ...product,
+        variantId: activeVariant.id,
+        variantName: activeVariant.variantName,
+        mrp: activeVariant.mrp,
+        price: activeVariant.sellingPrice,
+        discountPercentage: activeVariant.discountPercentage,
+        availableStock: activeVariant.availableStock,
       }
-    };
-    syncStored();
-    window.addEventListener("vf_catalog_updated", syncStored);
-    return () => window.removeEventListener("vf_catalog_updated", syncStored);
-  }, [product]);
+    : product;
 
   const line = cart.items.find((item) => item.variantId === cardData.variantId);
   const outOfStock = cardData.availableStock <= 0;
@@ -264,11 +252,31 @@ export function ProductCard({ product, index = 0 }: { product: ProductCardData; 
             </h3>
           </Link>
 
-          {/* Unit Pill Tag */}
-          <div className="mt-1.5">
-            <span className="inline-block rounded-md border border-line bg-surface px-2 py-0.5 text-[11px] font-semibold text-muted">
-              {cardData.variantName}
-            </span>
+          {/* Weight / Pack Selector Pills */}
+          <div className="mt-1.5 flex flex-wrap gap-1">
+            {product.variants && product.variants.length > 1 ? (
+              product.variants.map((variant) => {
+                const isSelected = variant.id === cardData.variantId;
+                return (
+                  <button
+                    key={variant.id}
+                    type="button"
+                    onClick={() => setSelectedVariantId(variant.id)}
+                    className={`rounded-md border px-2 py-0.5 text-[11px] font-bold transition-colors ${
+                      isSelected
+                        ? "border-emerald-700 bg-emerald-50 text-emerald-900"
+                        : "border-line bg-surface text-muted hover:border-emerald-300 hover:text-ink"
+                    }`}
+                  >
+                    {variant.variantName}
+                  </button>
+                );
+              })
+            ) : (
+              <span className="inline-block rounded-md border border-line bg-surface px-2 py-0.5 text-[11px] font-semibold text-muted">
+                {cardData.variantName}
+              </span>
+            )}
           </div>
 
           <div className="mt-auto flex items-center justify-between gap-2 pt-3">
@@ -309,7 +317,7 @@ export function ProductCard({ product, index = 0 }: { product: ProductCardData; 
                   type="button"
                   aria-label={`Increase ${product.name}`}
                   className="flex h-7 w-7 items-center justify-center transition-colors hover:bg-emerald-900 disabled:opacity-40"
-                  disabled={line.quantity >= product.availableStock}
+                  disabled={line.quantity >= cardData.availableStock}
                   onClick={() => void setQuantity(line.id, line.quantity + 1)}
                 >
                   <Plus size={12} strokeWidth={2.5} />
