@@ -319,8 +319,23 @@ export type TwoFactorVerifyResult = {
   error?: string;
 };
 
-function getTwoFactorApiKey(): string | undefined {
-  return cleanStr(process.env.TWOFACTOR_API_KEY);
+async function getTwoFactorApiKey(): Promise<string | undefined> {
+  const fromEnv = cleanStr(process.env.TWOFACTOR_API_KEY)?.replace(/^['"]|['"]$/g, "").trim();
+  if (fromEnv) return fromEnv;
+
+  try {
+    const rows = await db
+      .select({ value: appSettings.value })
+      .from(appSettings)
+      .where(inArray(appSettings.key, ["twofactor_api_key"]))
+      .limit(1);
+    const fromDb = cleanStr(rows[0]?.value)?.replace(/^['"]|['"]$/g, "").trim();
+    if (fromDb) return fromDb;
+  } catch (err) {
+    console.warn("Could not load 2Factor key from app_settings:", err instanceof Error ? err.message : "unknown");
+  }
+
+  return undefined;
 }
 
 function redactTwoFactorSecret(message: string, apiKey?: string): string {
@@ -349,7 +364,7 @@ export async function sendTwoFactorOtp(phone: string): Promise<TwoFactorSendResu
     };
   }
 
-  const apiKey = getTwoFactorApiKey();
+  const apiKey = await getTwoFactorApiKey();
   if (!apiKey) {
     return {
       success: false,
@@ -434,7 +449,7 @@ export async function verifyTwoFactorOtp(sessionId: string, otpCode: string): Pr
     };
   }
 
-  const apiKey = getTwoFactorApiKey();
+  const apiKey = await getTwoFactorApiKey();
   if (!apiKey) {
     return {
       status: "error",
