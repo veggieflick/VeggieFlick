@@ -1,10 +1,15 @@
 import { desc, eq } from "drizzle-orm";
 import { db } from "@/db";
-import { addresses, appSettings } from "@/db/schema";
+import { addresses } from "@/db/schema";
 import { handle, ok, parseBody } from "@/lib/api";
 import { ensureValidProfileUuid, requireUser } from "@/lib/auth";
 import { getCartSummary } from "@/lib/services/cart";
-import { estimateDistanceFromAddress, listDeliverySlots, MAX_RADIUS_KM } from "@/lib/services/delivery";
+import {
+  estimateDistanceFromAddress,
+  getDeliveryChargeConfig,
+  listDeliverySlots,
+  MAX_RADIUS_KM,
+} from "@/lib/services/delivery";
 import { placeOrder } from "@/lib/services/order";
 import { checkoutSchema } from "@/lib/validation";
 
@@ -26,27 +31,21 @@ export async function GET() {
       console.warn("GET checkout address fallback:", err);
     }
 
-    const [cart, slots] = await Promise.all([
+    const [cart, slots, deliveryConfig] = await Promise.all([
       getCartSummary(false),
       listDeliverySlots(),
+      getDeliveryChargeConfig(),
     ]);
 
-    let rainSurgeExtra = 0;
-    try {
-      const [row] = await db.select().from(appSettings).where(eq(appSettings.key, "delivery_config")).limit(1);
-      if (row?.value) {
-        const cfg = JSON.parse(row.value) as { isRainSurgeActive?: boolean; rainSurgeFee?: number };
-        if (cfg.isRainSurgeActive && Number(cfg.rainSurgeFee) > 0) {
-          rainSurgeExtra = Number(cfg.rainSurgeFee);
-        }
-      }
-    } catch {
-      // ignore
-    }
+    const rainSurgeExtra =
+      deliveryConfig.isRainSurgeActive && deliveryConfig.rainSurgeFee > 0
+        ? deliveryConfig.rainSurgeFee
+        : 0;
 
     return ok({
       cart,
       slots,
+      deliveryConfig,
       rainSurgeExtra,
       user: {
         id: profileId,
@@ -73,6 +72,7 @@ export async function POST(request: Request) {
         orderId: order.id,
         orderNumber: order.orderNumber,
         grandTotal: order.grandTotal,
+        deliveryCharge: order.deliveryCharge,
         paymentStatus: order.paymentStatus,
         orderStatus: order.orderStatus,
         duplicated,

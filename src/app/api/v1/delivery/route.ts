@@ -1,7 +1,13 @@
 import { z } from "zod";
 import { handle, notFound, ok, parseQuery } from "@/lib/api";
 import { getSession, BACK_OFFICE_ROLES } from "@/lib/auth";
-import { checkRadius, listDeliverySlots, MAX_RADIUS_KM, STORE_LOCATION } from "@/lib/services/delivery";
+import {
+  checkRadius,
+  getDeliveryChargeConfig,
+  listDeliverySlots,
+  MAX_RADIUS_KM,
+  STORE_LOCATION,
+} from "@/lib/services/delivery";
 import { getOrderDetail } from "@/lib/services/order";
 import { radiusSchema } from "@/lib/validation";
 
@@ -42,6 +48,16 @@ export async function GET(request: Request) {
       });
     }
 
-    return ok({ slots: await listDeliverySlots(), maxRadiusKm: MAX_RADIUS_KM, hub: STORE_LOCATION });
+    const [slots, deliveryConfig] = await Promise.all([
+      listDeliverySlots(),
+      getDeliveryChargeConfig(),
+    ]);
+
+    return ok({
+      slots,
+      maxRadiusKm: MAX_RADIUS_KM,
+      hub: STORE_LOCATION,
+      deliveryConfig,
+    });
   });
 }

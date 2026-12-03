@@ -26,9 +26,12 @@ import { round2, toNumber } from "@/lib/utils";
 import { clearCart, computeDiscount, getCartSummary } from "@/lib/services/cart";
 import {
   MAX_RADIUS_KM,
+  calculateDeliveryAndPayable,
   deliveryChargeForDistance,
   FREE_DELIVERY_MIN_ORDER,
   estimateDistanceFromAddress,
+  getDeliveryChargeConfig,
+  normalizeDeliveryConfig,
 } from "@/lib/services/delivery";
 import { sendWhatsAppOrderAlert } from "@/lib/services/whatsapp";
 
@@ -296,7 +299,7 @@ export async function placeOrder(profileId: string, input: PlaceOrderInput) {
       const { discount, freeDelivery: couponFreeDelivery } = computeDiscount(couponRow, subtotal);
       const freeDelivery = couponFreeDelivery;
 
-      let rainSurgeExtra = 0;
+      let deliveryConfig = await getDeliveryChargeConfig();
       try {
         const [deliveryCfgRow] = await tx
           .select()
@@ -304,17 +307,20 @@ export async function placeOrder(profileId: string, input: PlaceOrderInput) {
           .where(eq(appSettings.key, "delivery_config"))
           .limit(1);
         if (deliveryCfgRow?.value) {
-          const cfg = JSON.parse(deliveryCfgRow.value) as { isRainSurgeActive?: boolean; rainSurgeFee?: number };
-          if (cfg.isRainSurgeActive && Number(cfg.rainSurgeFee) > 0) {
-            rainSurgeExtra = Number(cfg.rainSurgeFee);
-          }
+          deliveryConfig = normalizeDeliveryConfig(JSON.parse(deliveryCfgRow.value) as Record<string, unknown>);
         }
       } catch {
-        // ignore invalid json
+        // fallback to loaded deliveryConfig
       }
 
-      const deliveryCharge = freeDelivery ? 0 : round2(deliveryChargeForDistance(distanceKm) + rainSurgeExtra);
-      const grandTotal = round2(Math.max(0, subtotal - discount + deliveryCharge + taxAmount));
+      const { deliveryCharge, payableAmount: grandTotal } = calculateDeliveryAndPayable({
+        subtotal,
+        discount,
+        taxAmount,
+        distanceKm,
+        isFreeDeliveryCoupon: freeDelivery,
+        deliveryConfig,
+      });
 
       const isCod = input.paymentMethod === "cod";
       const isWallet = input.paymentMethod === "wallet";
@@ -358,7 +364,7 @@ export async function placeOrder(profileId: string, input: PlaceOrderInput) {
             postalCode: address.postalCode,
             slot: slot.slotName,
           },
-          distanceKm: String(distanceKm),
+          distanceKm: String(distanceKm ?? 0),
           subtotal: String(subtotal),
           discount: String(discount),
           deliveryCharge: String(deliveryCharge),
@@ -522,9 +528,9 @@ export async function placeOrder(profileId: string, input: PlaceOrderInput) {
 
     const calcSubtotal = round2(cartSummary.items.reduce((s, i) => s + (Number(i.unitPrice) || 35) * i.quantity, 0)) || 35;
     const calcDiscount = Number(cartSummary.totals?.discount) || 0;
-    const calcDelivery = Number(cartSummary.totals?.deliveryCharge) || 0;
     const calcTax = Number(cartSummary.totals?.taxAmount) || 0;
-    const calcGrandTotal = round2(Math.max(0, calcSubtotal - calcDiscount + calcDelivery + calcTax));
+    const fallbackDeliveryConfig = await getDeliveryChargeConfig();
+    let fallbackDistanceKm: number | null = null;
 
     let custName = "Customer";
     let custPhone = "9840532826";
@@ -542,6 +548,7 @@ export async function placeOrder(profileId: string, input: PlaceOrderInput) {
           custAddressLine = `${a.doorNo}, ${a.street}, ${a.area}`;
           custCity = a.city;
           custPostalCode = a.postalCode;
+          fallbackDistanceKm = estimateDistanceFromAddress(a);
         }
       }
       if (isUUID(profileId)) {
@@ -556,6 +563,18 @@ export async function placeOrder(profileId: string, input: PlaceOrderInput) {
         if (s) custSlot = s.slotName;
       }
     } catch {}
+
+    const isFallbackFreeDelivery = Boolean(
+      cartSummary.totals?.couponCode && (cartSummary.totals?.isFreeDelivery || cartSummary.totals?.deliveryCharge === 0),
+    );
+    const { deliveryCharge: calcDelivery, payableAmount: calcGrandTotal } = calculateDeliveryAndPayable({
+      subtotal: calcSubtotal,
+      discount: calcDiscount,
+      taxAmount: calcTax,
+      distanceKm: fallbackDistanceKm,
+      isFreeDeliveryCoupon: isFallbackFreeDelivery,
+      deliveryConfig: fallbackDeliveryConfig,
+    });
 
     const fallbackOrder = {
       id: dbId,
@@ -573,7 +592,7 @@ export async function placeOrder(profileId: string, input: PlaceOrderInput) {
         postalCode: custPostalCode,
         slot: custSlot,
       },
-      distanceKm: "3.5",
+      distanceKm: String(fallbackDistanceKm ?? 0),
       subtotal: String(calcSubtotal),
       discount: String(calcDiscount),
       deliveryCharge: String(calcDelivery),
@@ -608,7 +627,7 @@ export async function placeOrder(profileId: string, input: PlaceOrderInput) {
           addressId: (input.addressId && isUUID(input.addressId)) ? input.addressId : addr.id,
           deliverySlotId: (input.deliverySlotId && isUUID(input.deliverySlotId)) ? input.deliverySlotId : slt.id,
           shippingSnapshot: fallbackOrder.shippingSnapshot,
-          distanceKm: "3.5",
+          distanceKm: String(fallbackDistanceKm ?? 0),
           subtotal: String(calcSubtotal),
           discount: String(calcDiscount),
           deliveryCharge: String(calcDelivery),

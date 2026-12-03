@@ -1,11 +1,16 @@
-import { and, eq, isNull, sql } from "drizzle-orm";
+import { and, desc, eq, isNull, sql } from "drizzle-orm";
 import { db } from "@/db";
-import { cartItems, carts, coupons, inventory, productVariants, products } from "@/db/schema";
+import { addresses, cartItems, carts, coupons, inventory, productVariants, products } from "@/db/schema";
 import { ApiError } from "@/lib/api";
 import { getOrCreateGuestToken, getSession, readGuestToken } from "@/lib/auth";
 import { round2, toNumber } from "@/lib/utils";
-import { deliveryChargeForDistance, FREE_DELIVERY_MIN_ORDER } from "@/lib/delivery-slabs";
+import {
+  calculateDeliveryAndPayable,
+  type DeliveryChargeConfig,
+} from "@/lib/delivery-slabs";
+import { estimateDistanceFromAddress, getDeliveryChargeConfig } from "@/lib/services/delivery";
 import { FALLBACK_COUPONS } from "@/lib/data/fallback-content";
+import { FALLBACK_PRODUCTS } from "@/lib/services/catalog";
 
 export type CartLine = {
   id: string;
@@ -32,6 +37,7 @@ export type CartTotals = {
   taxAmount: number;
   grandTotal: number;
   couponCode: string | null;
+  isFreeDelivery?: boolean;
   freeDeliveryThreshold: number;
   amountToFreeDelivery: number;
 };
@@ -51,6 +57,7 @@ const EMPTY_TOTALS: CartTotals = {
   taxAmount: 0,
   grandTotal: 0,
   couponCode: null,
+  isFreeDelivery: false,
   freeDeliveryThreshold: 0,
   amountToFreeDelivery: 0,
 };
@@ -205,7 +212,8 @@ export function computeTotals(
   items: CartLine[],
   coupon: { discountType: string; discountValue: string; maximumDiscount: string | null } | null,
   couponCode: string | null,
-  distanceKm = 6,
+  distanceKm: number | null = null,
+  deliveryConfig: Partial<DeliveryChargeConfig> | null = null,
 ): CartTotals {
   const subtotal = round2(items.reduce((sum, item) => sum + item.unitPrice * item.quantity, 0));
   const savings = round2(
@@ -216,9 +224,15 @@ export function computeTotals(
   const taxAmount = round2(
     items.reduce((sum, item) => sum + (item.unitPrice * item.quantity * item.taxPercentage) / 100, 0),
   );
-  const baseDelivery = items.length === 0 ? 0 : deliveryChargeForDistance(distanceKm);
-  const deliveryCharge = freeDelivery ? 0 : baseDelivery;
-  const grandTotal = round2(Math.max(0, subtotal - discount + deliveryCharge + taxAmount));
+
+  const { deliveryCharge, payableAmount } = calculateDeliveryAndPayable({
+    subtotal,
+    discount,
+    taxAmount,
+    distanceKm,
+    isFreeDeliveryCoupon: freeDelivery,
+    deliveryConfig,
+  });
 
   return {
     subtotal,
@@ -226,8 +240,9 @@ export function computeTotals(
     discount,
     deliveryCharge,
     taxAmount,
-    grandTotal,
+    grandTotal: items.length === 0 ? 0 : payableAmount,
     couponCode,
+    isFreeDelivery: freeDelivery,
     freeDeliveryThreshold: 0,
     amountToFreeDelivery: 0,
   };
@@ -281,12 +296,49 @@ function getBucketMap(bucketKey: string): Map<string, CartLine> {
   return map;
 }
 
-async function getMemoryCartSummary(create = false): Promise<CartSummary> {
+const isUuid = (val: string) => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(val);
+
+async function resolveDefaultUserDistanceKm(profileId?: string | null): Promise<number | null> {
+  if (!profileId || !isUuid(profileId)) return null;
+  try {
+    const [addr] = await db
+      .select({
+        latitude: addresses.latitude,
+        longitude: addresses.longitude,
+        postalCode: addresses.postalCode,
+      })
+      .from(addresses)
+      .where(eq(addresses.profileId, profileId))
+      .orderBy(desc(addresses.isDefault), desc(addresses.createdAt))
+      .limit(1);
+    return addr ? estimateDistanceFromAddress(addr) : null;
+  } catch {
+    return null;
+  }
+}
+
+async function getMemoryCartSummary(
+  create = false,
+  overrideDistanceKm?: number | null,
+): Promise<CartSummary> {
   const bucketKey = await getMemoryBucketKey(create);
   const bucket = getBucketMap(bucketKey);
   const items = Array.from(bucket.values());
   const appliedCoupon = memoryCouponBuckets.get(bucketKey) ?? null;
-  const totals = computeTotals(items, appliedCoupon, appliedCoupon?.couponCode ?? null);
+  const deliveryConfig = await getDeliveryChargeConfig();
+
+  let distanceKm: number | null = overrideDistanceKm ?? null;
+  if (overrideDistanceKm === undefined && bucketKey.startsWith("usr:")) {
+    distanceKm = await resolveDefaultUserDistanceKm(bucketKey.slice(4));
+  }
+
+  const totals = computeTotals(
+    items,
+    appliedCoupon,
+    appliedCoupon?.couponCode ?? null,
+    distanceKm,
+    deliveryConfig,
+  );
   return {
     cartId: bucketKey,
     items,
@@ -295,7 +347,10 @@ async function getMemoryCartSummary(create = false): Promise<CartSummary> {
   };
 }
 
-export async function getCartSummary(create = false): Promise<CartSummary> {
+export async function getCartSummary(
+  create = false,
+  overrideDistanceKm?: number | null,
+): Promise<CartSummary> {
   try {
     const cart = await findCartRow(create);
     if (cart) {
@@ -312,9 +367,21 @@ export async function getCartSummary(create = false): Promise<CartSummary> {
           coupon = row ?? null;
         }
 
+        const deliveryConfig = await getDeliveryChargeConfig();
+        const distanceKm =
+          overrideDistanceKm !== undefined
+            ? overrideDistanceKm
+            : await resolveDefaultUserDistanceKm(cart.profileId);
+
         const subtotalBefore = items.reduce((sum, i) => sum + i.unitPrice * i.quantity, 0);
         const couponUsable = coupon && subtotalBefore >= toNumber(coupon.minimumOrderAmount) ? coupon : null;
-        const totals = computeTotals(items, couponUsable, couponUsable?.couponCode ?? null);
+        const totals = computeTotals(
+          items,
+          couponUsable,
+          couponUsable?.couponCode ?? null,
+          distanceKm,
+          deliveryConfig,
+        );
         await persistTotals(cart.id, totals).catch(() => undefined);
 
         return {
@@ -329,12 +396,8 @@ export async function getCartSummary(create = false): Promise<CartSummary> {
     console.warn("getCartSummary warning:", err);
   }
 
-  return getMemoryCartSummary(create);
+  return getMemoryCartSummary(create, overrideDistanceKm);
 }
-
-import { FALLBACK_PRODUCTS } from "@/lib/services/catalog";
-
-const isUuid = (val: string) => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(val);
 
 export async function addToCart(input: {
   productId: string;

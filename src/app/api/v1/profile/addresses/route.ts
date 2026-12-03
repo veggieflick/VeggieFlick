@@ -48,7 +48,7 @@ export async function GET() {
     return ok(
       rows.map((address) => {
         const distanceKm = estimateDistanceFromAddress(address);
-        return { ...address, distanceKm, serviceable: distanceKm <= MAX_RADIUS_KM };
+        return { ...address, distanceKm, serviceable: distanceKm !== null ? distanceKm <= MAX_RADIUS_KM : true };
       }),
     );
   });
@@ -61,7 +61,7 @@ export async function POST(request: Request) {
     const profileId = await ensureValidProfileUuid(session.id, session.phone, session.email, session.name);
 
     const distanceKm = estimateDistanceFromAddress(payload);
-    if (distanceKm > MAX_RADIUS_KM) {
+    if (distanceKm !== null && distanceKm > MAX_RADIUS_KM) {
       throw new ApiError(
         `We currently deliver within ${MAX_RADIUS_KM} km of Chennai. This address is about ${distanceKm} km away.`,
         400,

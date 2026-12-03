@@ -22,7 +22,7 @@ import {
 import { useApp } from "@/components/providers";
 import { useStoreStatus } from "@/components/store-status-context";
 import { formatINR } from "@/lib/utils";
-import { calculateDeliveryAndPayable } from "@/lib/delivery-slabs";
+import { calculateDeliveryAndPayable, DEFAULT_DELIVERY_CONFIG, type DeliveryChargeConfig } from "@/lib/delivery-slabs";
 import { Breadcrumb, EmptyState } from "@/components/ui/primitives";
 
 /* ------------------------------------------------------------------ */
@@ -140,7 +140,7 @@ type Address = {
   state: string;
   postalCode: string;
   isDefault: boolean;
-  distanceKm: number;
+  distanceKm: number | null;
   serviceable: boolean;
 };
 
@@ -172,6 +172,8 @@ const EMPTY_FORM = {
   postalCode: "",
   addressType: "home" as "home" | "work" | "other",
   isDefault: true,
+  latitude: undefined as number | undefined,
+  longitude: undefined as number | undefined,
 };
 
 export default function CheckoutPage() {
@@ -184,6 +186,7 @@ export default function CheckoutPage() {
   const [addressId, setAddressId] = useState<string | null>(null);
   const [slotId, setSlotId] = useState<string | null>(null);
   const [rainSurgeExtra, setRainSurgeExtra] = useState(0);
+  const [deliveryConfig, setDeliveryConfig] = useState<DeliveryChargeConfig>(DEFAULT_DELIVERY_CONFIG);
 
   const selectedAddress = useMemo(
     () => addresses.find((address) => address.id === addressId) ?? null,
@@ -209,9 +212,12 @@ export default function CheckoutPage() {
       subtotal: cart.totals.subtotal,
       discount: cart.totals.discount,
       taxAmount: cart.totals.taxAmount,
-      distanceKm: selectedAddress?.distanceKm,
-      isFreeDeliveryCoupon: cart.totals.deliveryCharge === 0 && cart.totals.discount > 0 && Boolean(cart.totals.couponCode),
+      distanceKm: selectedAddress?.distanceKm ?? null,
+      isFreeDeliveryCoupon: Boolean(
+        cart.totals.couponCode && (cart.totals.isFreeDelivery || cart.totals.deliveryCharge === 0),
+      ),
       extraFee: rainSurgeExtra,
+      deliveryConfig,
     });
   }, [
     cart.totals.subtotal,
@@ -219,8 +225,10 @@ export default function CheckoutPage() {
     cart.totals.taxAmount,
     cart.totals.deliveryCharge,
     cart.totals.couponCode,
+    cart.totals.isFreeDelivery,
     selectedAddress?.distanceKm,
     rainSurgeExtra,
+    deliveryConfig,
   ]);
 
   const loadContext = useCallback(async () => {
@@ -231,6 +239,9 @@ export default function CheckoutPage() {
       const list = (json.data?.addresses as Address[]) || [];
       setAddresses(list);
       setRainSurgeExtra(Number(json.data?.rainSurgeExtra ?? 0));
+      if (json.data?.deliveryConfig) {
+        setDeliveryConfig(json.data.deliveryConfig as DeliveryChargeConfig);
+      }
 
       const availableSlots = (json.data?.slots as Slot[]) || [];
       setSlots(availableSlots);
@@ -301,6 +312,8 @@ export default function CheckoutPage() {
             city: "Chennai",
             state: "Tamil Nadu",
             postalCode: pincode.length === 6 ? pincode : "600042",
+            latitude,
+            longitude,
           }));
           notify("Location detected! Please enter Flat/Door number.");
         } catch {
@@ -336,7 +349,7 @@ export default function CheckoutPage() {
       setShowForm(false);
       const newId = (json.data?.id as string) || `addr-${Date.now()}`;
       setAddressId(newId);
-      await loadContext();
+      await Promise.all([loadContext(), refreshCart()]);
       notify("Address saved successfully");
       return newId;
     } catch {

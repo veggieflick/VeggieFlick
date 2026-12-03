@@ -10,8 +10,22 @@ import {
   UserCheck,
   CloudRain,
   Loader2,
+  Plus,
+  Pencil,
+  Trash2,
+  Check,
+  X,
+  AlertCircle,
+  Route,
 } from "lucide-react";
 import { useApp } from "@/components/providers";
+import {
+  DEFAULT_DELIVERY_CHARGE,
+  SAMPLE_DISTANCE_RULES,
+  validateAndSortDistanceRules,
+  type DeliveryChargeConfig,
+  type DistanceChargeRule,
+} from "@/lib/delivery-slabs";
 
 type DbSlot = {
   id: string;
@@ -44,9 +58,38 @@ export default function AdminDeliverySettingsPage() {
   const [coverageRadius, setCoverageRadius] = useState(25);
   const [cuttingFee, setCuttingFee] = useState(15);
   const [packingFee, setPackingFee] = useState(10);
-  const [standardDeliveryFee, setStandardDeliveryFee] = useState(30);
+  const [defaultDeliveryCharge, setDefaultDeliveryCharge] = useState(DEFAULT_DELIVERY_CHARGE);
+  const [isKmBasedPricingEnabled, setIsKmBasedPricingEnabled] = useState(false);
+  const [distanceRules, setDistanceRules] = useState<DistanceChargeRule[]>([]);
   const [isRainSurgeActive, setIsRainSurgeActive] = useState(false);
   const [rainSurgeFee, setRainSurgeFee] = useState(25);
+
+  // Add rule form state
+  const [newMinKm, setNewMinKm] = useState("");
+  const [newMaxKm, setNewMaxKm] = useState("");
+  const [newCharge, setNewCharge] = useState("");
+  const [ruleError, setRuleError] = useState<string | null>(null);
+
+  // Edit rule state
+  const [editingRuleId, setEditingRuleId] = useState<string | null>(null);
+  const [editMinKm, setEditMinKm] = useState("");
+  const [editMaxKm, setEditMaxKm] = useState("");
+  const [editCharge, setEditCharge] = useState("");
+
+  const applyConfigState = useCallback((cfg: Partial<DeliveryChargeConfig>) => {
+    setCoverageRadius(Number(cfg.coverageRadius ?? 25));
+    setCuttingFee(Number(cfg.cuttingFee ?? 15));
+    setPackingFee(Number(cfg.packingFee ?? 10));
+    setDefaultDeliveryCharge(
+      cfg.defaultDeliveryCharge !== undefined && Number.isFinite(Number(cfg.defaultDeliveryCharge))
+        ? Number(cfg.defaultDeliveryCharge)
+        : DEFAULT_DELIVERY_CHARGE,
+    );
+    setIsKmBasedPricingEnabled(Boolean(cfg.isKmBasedPricingEnabled));
+    setDistanceRules(Array.isArray(cfg.distanceRules) ? cfg.distanceRules : []);
+    setIsRainSurgeActive(Boolean(cfg.isRainSurgeActive));
+    setRainSurgeFee(Number(cfg.rainSurgeFee ?? 25));
+  }, []);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -57,12 +100,7 @@ export default function AdminDeliverySettingsPage() {
         setSlots(json.data.slots || []);
         setPartners(json.data.partners || []);
         if (json.data.config) {
-          setCoverageRadius(Number(json.data.config.coverageRadius ?? 25));
-          setCuttingFee(Number(json.data.config.cuttingFee ?? 15));
-          setPackingFee(Number(json.data.config.packingFee ?? 10));
-          setStandardDeliveryFee(Number(json.data.config.standardDeliveryFee ?? 30));
-          setIsRainSurgeActive(Boolean(json.data.config.isRainSurgeActive));
-          setRainSurgeFee(Number(json.data.config.rainSurgeFee ?? 25));
+          applyConfigState(json.data.config as Partial<DeliveryChargeConfig>);
         }
       }
     } catch {
@@ -70,7 +108,7 @@ export default function AdminDeliverySettingsPage() {
     } finally {
       setLoading(false);
     }
-  }, [notify]);
+  }, [notify, applyConfigState]);
 
   useEffect(() => {
     const timer = setTimeout(() => void load(), 0);
@@ -104,9 +142,29 @@ export default function AdminDeliverySettingsPage() {
     }).catch(() => undefined);
   };
 
-  const handleSaveSettings = async (overrideSurge?: boolean) => {
+  const persistConfig = async (
+    overrides?: Partial<{
+      isRainSurgeActive: boolean;
+      isKmBasedPricingEnabled: boolean;
+      distanceRules: DistanceChargeRule[];
+      defaultDeliveryCharge: number;
+    }>,
+    successMessage = "Delivery Hub configuration saved to PostgreSQL!",
+  ): Promise<boolean> => {
+    const nextDefaultCharge = overrides?.defaultDeliveryCharge ?? defaultDeliveryCharge;
+    const nextKmEnabled = overrides?.isKmBasedPricingEnabled ?? isKmBasedPricingEnabled;
+    const nextRules = overrides?.distanceRules ?? distanceRules;
+    const nextSurge = overrides?.isRainSurgeActive ?? isRainSurgeActive;
+
+    const validation = validateAndSortDistanceRules(nextRules);
+    if (!validation.valid) {
+      setRuleError(validation.error);
+      notify(validation.error, "error");
+      return false;
+    }
+
+    setRuleError(null);
     setSaving(true);
-    const surgeState = overrideSurge !== undefined ? overrideSurge : isRainSurgeActive;
     try {
       const res = await fetch("/api/v1/admin/delivery", {
         method: "PATCH",
@@ -116,8 +174,11 @@ export default function AdminDeliverySettingsPage() {
             coverageRadius,
             cuttingFee,
             packingFee,
-            standardDeliveryFee,
-            isRainSurgeActive: surgeState,
+            defaultDeliveryCharge: nextDefaultCharge,
+            standardDeliveryFee: nextDefaultCharge,
+            isKmBasedPricingEnabled: nextKmEnabled,
+            distanceRules: validation.rules,
+            isRainSurgeActive: nextSurge,
             rainSurgeFee,
           },
         }),
@@ -125,14 +186,113 @@ export default function AdminDeliverySettingsPage() {
       const json = await res.json();
       setSaving(false);
       if (json?.success) {
-        notify("Delivery Hub configuration saved to PostgreSQL!");
+        if (json.data?.config) {
+          applyConfigState(json.data.config as Partial<DeliveryChargeConfig>);
+        }
+        notify(successMessage);
+        return true;
       } else {
-        notify(json?.error?.message || "Failed to save delivery config", "error");
+        const msg = json?.error?.message || "Failed to save delivery config";
+        setRuleError(msg);
+        notify(msg, "error");
+        return false;
       }
     } catch {
       setSaving(false);
       notify("Network error saving delivery config", "error");
+      return false;
     }
+  };
+
+  const handleSaveSettings = async (overrideSurge?: boolean) => {
+    await persistConfig(
+      overrideSurge !== undefined ? { isRainSurgeActive: overrideSurge } : undefined,
+    );
+  };
+
+  const handleAddRule = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (newMinKm.trim() === "" || newMaxKm.trim() === "" || newCharge.trim() === "") {
+      setRuleError("Please enter Min KM, Max KM, and Delivery Charge.");
+      return;
+    }
+
+    const candidate: DistanceChargeRule = {
+      id: `rule-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      minKm: Number(newMinKm),
+      maxKm: Number(newMaxKm),
+      charge: Number(newCharge),
+    };
+
+    const validation = validateAndSortDistanceRules([...distanceRules, candidate]);
+    if (!validation.valid) {
+      setRuleError(validation.error);
+      return;
+    }
+
+    const saved = await persistConfig(
+      { distanceRules: validation.rules },
+      `Added rule ${candidate.minKm}–${candidate.maxKm} KM (₹${candidate.charge})`,
+    );
+    if (saved) {
+      setNewMinKm("");
+      setNewMaxKm("");
+      setNewCharge("");
+    }
+  };
+
+  const handleStartEdit = (rule: DistanceChargeRule) => {
+    setRuleError(null);
+    setEditingRuleId(rule.id);
+    setEditMinKm(String(rule.minKm));
+    setEditMaxKm(String(rule.maxKm));
+    setEditCharge(String(rule.charge));
+  };
+
+  const handleSaveEdit = async (id: string) => {
+    if (editMinKm.trim() === "" || editMaxKm.trim() === "" || editCharge.trim() === "") {
+      setRuleError("Please enter Min KM, Max KM, and Delivery Charge.");
+      return;
+    }
+
+    const updatedList = distanceRules.map((r) =>
+      r.id === id
+        ? {
+            ...r,
+            minKm: Number(editMinKm),
+            maxKm: Number(editMaxKm),
+            charge: Number(editCharge),
+          }
+        : r,
+    );
+
+    const validation = validateAndSortDistanceRules(updatedList);
+    if (!validation.valid) {
+      setRuleError(validation.error);
+      return;
+    }
+
+    const saved = await persistConfig(
+      { distanceRules: validation.rules },
+      "Distance rule updated and saved!",
+    );
+    if (saved) {
+      setEditingRuleId(null);
+    }
+  };
+
+  const handleDeleteRule = async (id: string) => {
+    const nextRules = distanceRules.filter((r) => r.id !== id);
+    await persistConfig({ distanceRules: nextRules }, "Distance rule deleted.");
+    if (editingRuleId === id) setEditingRuleId(null);
+  };
+
+  const handleLoadSampleRules = async () => {
+    setRuleError(null);
+    await persistConfig(
+      { distanceRules: SAMPLE_DISTANCE_RULES },
+      "Sample kilometer-based rules loaded and saved!",
+    );
   };
 
   return (
@@ -141,7 +301,7 @@ export default function AdminDeliverySettingsPage() {
         <div>
           <h1 className="text-2xl font-bold text-slate-900">K.K. Nagar Hub Delivery & Fleet Settings</h1>
           <p className="text-sm text-slate-500">
-            Configure live delivery slots, surge rules, and fleet roster synced with checkout.
+            Configure live delivery slots, surge rules, kilometer-based pricing, and fleet roster synced with checkout.
           </p>
         </div>
         <button
@@ -203,16 +363,24 @@ export default function AdminDeliverySettingsPage() {
             </div>
 
             <div>
-              <label className="block font-semibold text-slate-700 mb-1">Base Delivery Fee (₹30–₹100)</label>
+              <label htmlFor="default-delivery-charge" className="block font-semibold text-slate-700 mb-1">
+                Default Delivery Charge (₹)
+              </label>
               <div className="relative">
                 <span className="absolute left-3 top-2.5 text-slate-400 font-bold">₹</span>
                 <input
+                  id="default-delivery-charge"
                   type="number"
-                  value={standardDeliveryFee}
-                  onChange={(e) => setStandardDeliveryFee(Number(e.target.value))}
+                  min="0"
+                  step="1"
+                  value={defaultDeliveryCharge}
+                  onChange={(e) => setDefaultDeliveryCharge(Math.max(0, Number(e.target.value)))}
                   className="w-full rounded-xl border border-slate-200 pl-8 pr-3 py-2 text-slate-900 font-bold"
                 />
               </div>
+              <p className="mt-1 text-xs text-slate-500">
+                Used across Cart &amp; Checkout when KM pricing is off or no distance rule matches.
+              </p>
             </div>
           </div>
         </div>
@@ -284,6 +452,266 @@ export default function AdminDeliverySettingsPage() {
           </div>
           <div className="mt-4 pt-3 border-t border-slate-100">
             <span className="text-xs text-slate-500">Hub: 50, 51st St, 9th Sector, K.K. Nagar</span>
+          </div>
+        </div>
+      </div>
+
+      {/* Kilometer-Based Delivery Charges Section */}
+      <div className="rounded-2xl border border-slate-200 bg-white shadow-sm overflow-hidden">
+        <div className="border-b border-slate-100 px-6 py-4 flex flex-wrap items-center justify-between gap-4">
+          <div>
+            <h2 className="font-bold text-slate-900 flex items-center gap-2">
+              <Route size={18} className="text-brand-600" /> Kilometer-Based Delivery Charges
+            </h2>
+            <p className="text-xs text-slate-500 mt-0.5">
+              Customize distance ranges and charges. If disabled or no rule matches, the default charge (₹{defaultDeliveryCharge}) applies.
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-3">
+            <label className="inline-flex items-center gap-2.5 rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2 text-xs font-bold text-slate-800 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={isKmBasedPricingEnabled}
+                onChange={(e) => {
+                  const next = e.target.checked;
+                  setIsKmBasedPricingEnabled(next);
+                  void persistConfig(
+                    { isKmBasedPricingEnabled: next },
+                    next
+                      ? "Kilometer-based delivery pricing enabled!"
+                      : `Kilometer-based pricing disabled — using default ₹${defaultDeliveryCharge}.`,
+                  );
+                }}
+                className="h-4 w-4 rounded border-slate-300 text-brand-600 focus:ring-brand-500 cursor-pointer"
+              />
+              <span>Enable KM-Based Pricing</span>
+              <span
+                className={`rounded-full px-2 py-0.5 text-[10px] font-extrabold ${
+                  isKmBasedPricingEnabled
+                    ? "bg-emerald-100 text-emerald-800"
+                    : "bg-slate-200 text-slate-600"
+                }`}
+              >
+                {isKmBasedPricingEnabled ? "ACTIVE" : "OFF"}
+              </span>
+            </label>
+
+            {distanceRules.length === 0 && (
+              <button
+                type="button"
+                onClick={() => void handleLoadSampleRules()}
+                disabled={saving}
+                className="rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-bold text-emerald-800 hover:bg-emerald-100 transition disabled:opacity-50"
+              >
+                Load Sample Rules (0–10 KM)
+              </button>
+            )}
+          </div>
+        </div>
+
+        <div className="p-6 space-y-5">
+          {ruleError && (
+            <div
+              role="alert"
+              className="flex items-center gap-2 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs font-semibold text-rose-800"
+            >
+              <AlertCircle size={16} className="shrink-0 text-rose-600" />
+              <span>{ruleError}</span>
+            </div>
+          )}
+
+          {/* Add New Distance Rule Form */}
+          <form
+            onSubmit={(e) => void handleAddRule(e)}
+            className="grid gap-3 sm:grid-cols-4 items-end rounded-xl border border-slate-200 bg-slate-50/70 p-4"
+          >
+            <div>
+              <label htmlFor="rule-min-km" className="block text-xs font-bold text-slate-700 mb-1">
+                From Distance (KM)
+              </label>
+              <input
+                id="rule-min-km"
+                type="number"
+                min="0"
+                step="0.1"
+                placeholder="e.g. 0"
+                value={newMinKm}
+                onChange={(e) => {
+                  setNewMinKm(e.target.value);
+                  if (ruleError) setRuleError(null);
+                }}
+                className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm font-bold text-slate-900"
+              />
+            </div>
+
+            <div>
+              <label htmlFor="rule-max-km" className="block text-xs font-bold text-slate-700 mb-1">
+                To Distance (KM)
+              </label>
+              <input
+                id="rule-max-km"
+                type="number"
+                min="0.1"
+                step="0.1"
+                placeholder="e.g. 2"
+                value={newMaxKm}
+                onChange={(e) => {
+                  setNewMaxKm(e.target.value);
+                  if (ruleError) setRuleError(null);
+                }}
+                className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm font-bold text-slate-900"
+              />
+            </div>
+
+            <div>
+              <label htmlFor="rule-charge" className="block text-xs font-bold text-slate-700 mb-1">
+                Delivery Charge (₹)
+              </label>
+              <input
+                id="rule-charge"
+                type="number"
+                min="0"
+                step="1"
+                placeholder="e.g. 50"
+                value={newCharge}
+                onChange={(e) => {
+                  setNewCharge(e.target.value);
+                  if (ruleError) setRuleError(null);
+                }}
+                className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm font-bold text-slate-900"
+              />
+            </div>
+
+            <button
+              type="submit"
+              disabled={saving}
+              className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-brand-600 px-4 py-2.5 text-xs font-bold text-white shadow-sm hover:bg-brand-700 transition disabled:opacity-50"
+            >
+              <Plus size={15} />
+              Add Distance Rule
+            </button>
+          </form>
+
+          {/* Configured Distance Rules Table */}
+          <div className="overflow-x-auto rounded-xl border border-slate-200">
+            <table className="w-full text-left text-sm">
+              <thead className="bg-slate-50 text-xs uppercase text-slate-500 border-b border-slate-200">
+                <tr>
+                  <th className="px-4 py-3">Delivery Distance Range</th>
+                  <th className="px-4 py-3">Delivery Charge</th>
+                  <th className="px-4 py-3 text-right">Actions</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {distanceRules.length === 0 ? (
+                  <tr>
+                    <td colSpan={3} className="px-4 py-8 text-center text-xs text-slate-500">
+                      No kilometer rules configured yet. Orders will use the default delivery charge of{" "}
+                      <strong className="text-slate-800">₹{defaultDeliveryCharge}</strong>.
+                    </td>
+                  </tr>
+                ) : (
+                  distanceRules.map((rule) => {
+                    const isEditing = editingRuleId === rule.id;
+                    return (
+                      <tr key={rule.id} className="hover:bg-slate-50/70">
+                        <td className="px-4 py-3 font-semibold text-slate-900">
+                          {isEditing ? (
+                            <div className="flex items-center gap-2">
+                              <input
+                                type="number"
+                                min="0"
+                                step="0.1"
+                                aria-label="Edit min KM"
+                                value={editMinKm}
+                                onChange={(e) => setEditMinKm(e.target.value)}
+                                className="w-24 rounded-lg border border-slate-300 px-2.5 py-1 text-xs font-bold"
+                              />
+                              <span className="text-slate-400">to</span>
+                              <input
+                                type="number"
+                                min="0.1"
+                                step="0.1"
+                                aria-label="Edit max KM"
+                                value={editMaxKm}
+                                onChange={(e) => setEditMaxKm(e.target.value)}
+                                className="w-24 rounded-lg border border-slate-300 px-2.5 py-1 text-xs font-bold"
+                              />
+                              <span className="text-xs text-slate-500">KM</span>
+                            </div>
+                          ) : (
+                            <span>
+                              {rule.minKm}–{rule.maxKm} KM
+                            </span>
+                          )}
+                        </td>
+                        <td className="px-4 py-3 font-bold text-emerald-700">
+                          {isEditing ? (
+                            <div className="flex items-center gap-1">
+                              <span className="text-slate-400">₹</span>
+                              <input
+                                type="number"
+                                min="0"
+                                step="1"
+                                aria-label="Edit charge"
+                                value={editCharge}
+                                onChange={(e) => setEditCharge(e.target.value)}
+                                className="w-24 rounded-lg border border-slate-300 px-2.5 py-1 text-xs font-bold text-slate-900"
+                              />
+                            </div>
+                          ) : (
+                            <span>₹{rule.charge}</span>
+                          )}
+                        </td>
+                        <td className="px-4 py-3 text-right">
+                          {isEditing ? (
+                            <div className="inline-flex items-center gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => void handleSaveEdit(rule.id)}
+                                disabled={saving}
+                                className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-2.5 py-1 text-xs font-bold text-white hover:bg-emerald-700"
+                              >
+                                <Check size={13} /> Save
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setEditingRuleId(null);
+                                  setRuleError(null);
+                                }}
+                                className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1 text-xs font-bold text-slate-600 hover:bg-slate-100"
+                              >
+                                <X size={13} /> Cancel
+                              </button>
+                            </div>
+                          ) : (
+                            <div className="inline-flex items-center gap-2">
+                              <button
+                                type="button"
+                                onClick={() => handleStartEdit(rule)}
+                                className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-100"
+                              >
+                                <Pencil size={13} /> Edit
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => void handleDeleteRule(rule.id)}
+                                disabled={saving}
+                                className="inline-flex items-center gap-1 rounded-lg border border-rose-200 px-2.5 py-1 text-xs font-semibold text-rose-700 hover:bg-rose-50"
+                              >
+                                <Trash2 size={13} /> Delete
+                              </button>
+                            </div>
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  })
+                )}
+              </tbody>
+            </table>
           </div>
         </div>
       </div>

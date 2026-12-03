@@ -19,7 +19,7 @@ type Address = {
   city: string;
   postalCode: string;
   isDefault: boolean;
-  distanceKm: number;
+  distanceKm: number | null;
 };
 
 type WishlistItem = {
@@ -149,7 +149,7 @@ function AccountContent() {
                   <p className="text-[13px] text-muted">
                     {address.doorNo}, {address.street}, {address.area}, {address.city} {address.postalCode}
                   </p>
-                  <p className="mt-1 text-[11px] font-semibold text-brand-700">{address.distanceKm} km from hub</p>
+                  <p className="mt-1 text-[11px] font-semibold text-brand-700">{address.distanceKm !== null ? `${address.distanceKm} km from hub` : "Chennai delivery zone"}</p>
                 </div>
                 <button
                   type="button"

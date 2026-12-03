@@ -36,6 +36,7 @@ export type CartTotals = {
   taxAmount: number;
   grandTotal: number;
   couponCode: string | null;
+  isFreeDelivery?: boolean;
   freeDeliveryThreshold: number;
   amountToFreeDelivery: number;
 };

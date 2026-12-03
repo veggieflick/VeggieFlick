@@ -1,18 +1,67 @@
 import { asc, eq, and } from "drizzle-orm";
 import { db } from "@/db";
-import { deliverySlots } from "@/db/schema";
+import { appSettings, deliverySlots } from "@/db/schema";
 import { haversineKm, round2 } from "@/lib/utils";
+import {
+  FREE_DELIVERY_MIN_ORDER,
+  DEFAULT_DELIVERY_CHARGE,
+  DEFAULT_DELIVERY_CONFIG,
+  SAMPLE_DISTANCE_RULES,
+  CHARGE_SLABS,
+  deliveryChargeForDistance,
+  calculateDeliveryAndPayable,
+  normalizeDeliveryConfig,
+  validateAndSortDistanceRules,
+  type DeliveryChargeConfig,
+  type DistanceChargeRule,
+} from "@/lib/delivery-slabs";
 
 /** VeggieFlick Chennai Central Hub (Koyambedu wholesale market area). */
 export const STORE_LOCATION = { lat: 13.0694, lng: 80.1948, label: "Koyambedu, Chennai" };
 export const MAX_RADIUS_KM = 25;
-import {
+
+export {
   FREE_DELIVERY_MIN_ORDER,
+  DEFAULT_DELIVERY_CHARGE,
+  DEFAULT_DELIVERY_CONFIG,
+  SAMPLE_DISTANCE_RULES,
   CHARGE_SLABS,
   deliveryChargeForDistance,
-} from "@/lib/delivery-slabs";
+  calculateDeliveryAndPayable,
+  normalizeDeliveryConfig,
+  validateAndSortDistanceRules,
+  type DeliveryChargeConfig,
+  type DistanceChargeRule,
+};
 
-export { FREE_DELIVERY_MIN_ORDER, CHARGE_SLABS, deliveryChargeForDistance };
+const globalForDeliveryConfig = globalThis as typeof globalThis & {
+  __veggieflickDeliveryConfig?: DeliveryChargeConfig;
+};
+
+export function setMemoryDeliveryConfigCache(config: DeliveryChargeConfig) {
+  globalForDeliveryConfig.__veggieflickDeliveryConfig = normalizeDeliveryConfig(config);
+}
+
+export async function getDeliveryChargeConfig(): Promise<DeliveryChargeConfig> {
+  try {
+    const [row] = await db
+      .select({ value: appSettings.value })
+      .from(appSettings)
+      .where(eq(appSettings.key, "delivery_config"))
+      .limit(1);
+
+    if (row?.value) {
+      const parsed = JSON.parse(row.value) as Record<string, unknown>;
+      const normalized = normalizeDeliveryConfig(parsed);
+      globalForDeliveryConfig.__veggieflickDeliveryConfig = normalized;
+      return normalized;
+    }
+  } catch (err) {
+    console.warn("getDeliveryChargeConfig DB fallback:", err);
+  }
+
+  return globalForDeliveryConfig.__veggieflickDeliveryConfig ?? DEFAULT_DELIVERY_CONFIG;
+}
 
 export type RadiusCheck = {
   serviceable: boolean;
@@ -24,7 +73,6 @@ export type RadiusCheck = {
 
 export function checkRadius(latitude: number, longitude: number): RadiusCheck {
   const distanceKm = haversineKm(STORE_LOCATION, { lat: latitude, lng: longitude });
-  const serviceable = true;
   const etaMinutes = Math.max(35, Math.round(20 + Math.min(distanceKm, 30) * 2.4));
   return {
     serviceable: true,
@@ -73,18 +121,24 @@ export function estimateDistanceFromAddress(input: {
   latitude?: number | null;
   longitude?: number | null;
   postalCode?: string | null;
-}): number {
-  if (typeof input.latitude === "number" && typeof input.longitude === "number") {
+}): number | null {
+  if (
+    typeof input.latitude === "number" &&
+    typeof input.longitude === "number" &&
+    Number.isFinite(input.latitude) &&
+    Number.isFinite(input.longitude)
+  ) {
     return haversineKm(STORE_LOCATION, { lat: input.latitude, lng: input.longitude });
   }
-  if (input.postalCode && PINCODE_DISTANCE[input.postalCode] !== undefined) {
-    return PINCODE_DISTANCE[input.postalCode];
+  const cleanPin = input.postalCode?.trim();
+  if (cleanPin && PINCODE_DISTANCE[cleanPin] !== undefined) {
+    return PINCODE_DISTANCE[cleanPin];
   }
-  if (input.postalCode?.startsWith("600")) {
-    const tail = Number(input.postalCode.slice(3));
+  if (cleanPin?.startsWith("600") && /^\d{6}$/.test(cleanPin)) {
+    const tail = Number(cleanPin.slice(3));
     return round2(Math.min(24, 4 + (Number.isFinite(tail) ? tail % 20 : 6)));
   }
-  return 20; // Default distance
+  return null;
 }
 
 export const DEFAULT_NEXT_DAY_SLOTS = [
