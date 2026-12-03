@@ -73,7 +73,7 @@ async function findCartRow(create: boolean) {
   try {
     const session = await getSession().catch(() => null);
 
-    if (session) {
+    if (session && isUuid(session.id)) {
       const [existing] = await db
         .select()
         .from(carts)
@@ -484,18 +484,33 @@ export async function addToCart(input: {
   // Fallback in-memory multi-product cart (isolated per user/guest bucket)
   const bucketKey = await getMemoryBucketKey(true);
   const memoryCartMap = getBucketMap(bucketKey);
-  const fb = FALLBACK_PRODUCTS.find((p) => p.variantId === targetVariantId || p.id === input.productId);
+  const fb = FALLBACK_PRODUCTS.find(
+    (p) =>
+      p.variantId === targetVariantId ||
+      p.id === input.productId ||
+      p.variants?.some((v) => v.id === targetVariantId)
+  );
+  const fbVariant = fb?.variants?.find((v) => v.id === targetVariantId);
   const lineKey = input.customWeight ? `${targetVariantId}:${input.customWeight}` : targetVariantId;
   const existingLine = memoryCartMap.get(lineKey);
   const nextQty = (existingLine?.quantity ?? 0) + input.quantity;
-  const effectivePrice = input.customPrice && input.customPrice > 0 ? input.customPrice : (fb ? fb.price : 35);
+  const effectivePrice =
+    input.customPrice && input.customPrice > 0
+      ? input.customPrice
+      : fbVariant
+        ? fbVariant.sellingPrice
+        : fb
+          ? fb.price
+          : 35;
   const effectiveVariant = input.customWeight
     ? input.customIngredients?.length
       ? `${input.customWeight} (${input.customIngredients.slice(0, 3).join(", ")}${input.customIngredients.length > 3 ? "…" : ""})`
       : input.customWeight
-    : fb
-      ? fb.variantName
-      : "500 g";
+    : fbVariant
+      ? fbVariant.variantName
+      : fb
+        ? fb.variantName
+        : "100 g";
 
   const line: CartLine = {
     id: `line-${lineKey}`,
@@ -508,7 +523,7 @@ export async function addToCart(input: {
     unit: fb ? fb.unit : "g",
     quantity: nextQty,
     unitPrice: effectivePrice,
-    mrp: fb ? Math.max(fb.mrp, effectivePrice) : Math.max(45, effectivePrice),
+    mrp: fbVariant ? Math.max(fbVariant.mrp, effectivePrice) : fb ? Math.max(fb.mrp, effectivePrice) : Math.max(45, effectivePrice),
     taxPercentage: 0,
     totalPrice: round2(effectivePrice * nextQty),
     availableStock: fb ? fb.availableStock : 100,
@@ -541,10 +556,11 @@ export async function updateCartItem(itemId: string, quantity: number) {
         .select({
           id: cartItems.id,
           variantId: cartItems.variantId,
-          unitPrice: cartItems.unitPrice,
+          unitPrice: productVariants.sellingPrice,
           availableStock: inventory.availableStock,
         })
         .from(cartItems)
+        .innerJoin(productVariants, eq(productVariants.id, cartItems.variantId))
         .leftJoin(inventory, eq(inventory.variantId, cartItems.variantId))
         .where(and(eq(cartItems.id, itemId), eq(cartItems.cartId, cart.id)))
         .limit(1);
@@ -558,6 +574,7 @@ export async function updateCartItem(itemId: string, quantity: number) {
             .update(cartItems)
             .set({
               quantity,
+              unitPrice: String(unitPrice),
               totalPrice: String(round2(unitPrice * quantity)),
               updatedAt: new Date(),
             })

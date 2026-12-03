@@ -10,8 +10,10 @@ import {
   products,
 } from "@/db/schema";
 import { ALL_PRODUCTS, updateLiveProduct } from "@/lib/data/all-products";
+import { invalidateCatalogCache } from "@/lib/services/catalog-cache";
 import { BACK_OFFICE_ROLES, getSession } from "@/lib/auth";
 import {
+  classifyPackKey,
   extractPackPricesFromBody,
   upsertPrimaryProductImage,
   upsertProductPackVariants,
@@ -213,10 +215,11 @@ export async function PUT(
     }
 
     // 4. Update core product row in PostgreSQL
+    const [existingProductRow] = await db.select({ name: products.name, slug: products.slug }).from(products).where(eq(products.id, targetDbId)).limit(1);
     const updateFields: Record<string, any> = { updatedAt: new Date() };
     if (name !== undefined) {
       updateFields.name = String(name);
-      updateFields.slug = slugify(String(name));
+      if (!existingProductRow || existingProductRow.name.trim() !== String(name).trim()) updateFields.slug = slugify(String(name));
     }
     if (tamilName !== undefined) updateFields.tamilName = tamilName;
     if (emoji !== undefined) updateFields.emoji = emoji;
@@ -232,40 +235,41 @@ export async function PUT(
 
     await db.update(products).set(updateFields).where(eq(products.id, targetDbId));
 
-    // 5. Update base/default variant if price or mrp changed directly
-    if (price !== undefined || mrp !== undefined) {
-      const variants = await db
-        .select()
-        .from(productVariants)
-        .where(and(eq(productVariants.productId, targetDbId), eq(productVariants.status, "active")))
-        .orderBy(asc(productVariants.weight));
-
-      const defaultVar = variants.find((v) => v.isDefault) ?? variants[0];
-      if (defaultVar) {
-        const numPrice = price !== undefined ? Number(price) : Number(defaultVar.sellingPrice);
-        const numMrp = mrp !== undefined ? Number(mrp) : Math.max(numPrice, Number(defaultVar.mrp));
-        const discount = numMrp > numPrice ? Math.round(((numMrp - numPrice) / numMrp) * 100) : 0;
-
-        await db
-          .update(productVariants)
-          .set({
-            sellingPrice: String(numPrice),
-            mrp: String(numMrp),
-            discountPercentage: String(discount),
-            ...(unit !== undefined ? { unit: String(unit) } : {}),
-            updatedAt: new Date(),
-          })
-          .where(eq(productVariants.id, defaultVar.id));
-      }
-    }
-
-    // 6. Upsert independent per-weight pack variants (100g, 250g, 500g, 1kg)
+    // 5. Upsert independent per-weight pack variants (100g, 250g, 500g, 1kg) FIRST
     if (Object.keys(packPrices).length > 0) {
       await upsertProductPackVariants(
         targetDbId,
         packPrices,
         stock !== undefined ? Number(stock) : undefined
       );
+    }
+
+    // 6. Update base/default variant when top-level price/mrp changed and NOT already set via packPrices
+    const activeVariants = await db
+      .select()
+      .from(productVariants)
+      .where(and(eq(productVariants.productId, targetDbId), eq(productVariants.status, "active")))
+      .orderBy(asc(productVariants.weight), asc(productVariants.sellingPrice));
+
+    const defaultVar = activeVariants.find((v) => v.isDefault) ?? activeVariants[0];
+    const defaultPackKey = defaultVar ? classifyPackKey(defaultVar.variantName) : null;
+    const defaultSetByPack = Boolean(defaultPackKey && packPrices[defaultPackKey]?.price !== undefined);
+
+    if (defaultVar && (price !== undefined || mrp !== undefined) && !defaultSetByPack) {
+      const numPrice = price !== undefined ? Number(price) : Number(defaultVar.sellingPrice);
+      const numMrp = mrp !== undefined ? Number(mrp) : Math.max(numPrice, Number(defaultVar.mrp));
+      const discount = numMrp > numPrice ? Math.round(((numMrp - numPrice) / numMrp) * 100) : 0;
+
+      await db
+        .update(productVariants)
+        .set({
+          sellingPrice: String(numPrice),
+          mrp: String(numMrp),
+          discountPercentage: String(discount),
+          ...(unit !== undefined ? { unit: String(unit) } : {}),
+          updatedAt: new Date(),
+        })
+        .where(eq(productVariants.id, defaultVar.id));
     }
 
     // 7. Update stock across active variants
@@ -320,11 +324,16 @@ export async function PUT(
     });
 
     // Purge Next.js route caches so storefront reflects changes immediately
+    await invalidateCatalogCache();
     revalidatePath("/", "layout");
+    revalidatePath("/");
+    revalidatePath("/offers");
+    revalidatePath("/product/[slug]", "page");
     revalidatePath("/shop");
     revalidatePath("/admin");
     revalidatePath("/admin/catalog");
-    if (targetSlug) revalidatePath(`/product/${targetSlug}`);
+    const effectiveSlug = String(updateFields.slug || existingProductRow?.slug || targetSlug);
+    if (effectiveSlug) revalidatePath(`/product/${effectiveSlug}`);
 
     return NextResponse.json({
       success: true,
@@ -371,7 +380,11 @@ export async function DELETE(
       await db.delete(products).where(eq(products.id, targetDbId));
     }
 
+    await invalidateCatalogCache();
     revalidatePath("/", "layout");
+    revalidatePath("/");
+    revalidatePath("/offers");
+    revalidatePath("/product/[slug]", "page");
     revalidatePath("/shop");
     revalidatePath("/admin");
     revalidatePath("/admin/catalog");

@@ -116,6 +116,7 @@ type CustomIngredientModalProps = {
   price: number;
   categorySlug?: string;
   subCategorySlug?: SaladSubcategory;
+  variants?: Array<{ id: string; variantName: string; sellingPrice: number }>;
   customIngredientsList?: CustomIngredient[];
   onConfirm: (data: { weight: string; price: number; ingredients: string[] }) => void;
 };
@@ -127,6 +128,7 @@ export function CustomIngredientModal({
   price,
   categorySlug = "salad",
   subCategorySlug,
+  variants,
   customIngredientsList,
   onConfirm,
 }: CustomIngredientModalProps) {
@@ -253,16 +255,25 @@ export function CustomIngredientModal({
   // 250g: base price
   // 500g: ₹149 for fruit / ₹129 for sprouts & veg
   // 1kg: ₹279 for fruit / ₹239 for sprouts & veg
-  const price250 = price;
-  const price500 = price >= 75 ? 149 : 129;
-  const price1kg = price >= 75 ? 279 : 239;
+  const findVariantPrice = (weightKey: string): number | null => {
+    if (!variants || variants.length === 0) return null;
+    const normKey = weightKey.toLowerCase().replace(/\s+/g, "");
+    const matched = variants.find((v) => v.variantName.toLowerCase().replace(/\s+/g, "").includes(normKey));
+    return matched && matched.sellingPrice > 0 ? matched.sellingPrice : null;
+  };
+
+  const price250 = findVariantPrice("250g") ?? price;
+  const price500 = findVariantPrice("500g") ?? (price >= 75 ? 149 : 129);
+  const price1kg = findVariantPrice("1kg") ?? (price >= 75 ? 279 : 239);
 
   let currentPrice = price;
   let activeWeightLabel = "250g";
 
   if (isComboKit) {
     activeWeightLabel = comboWeight;
-    if (comboWeight === "500g") currentPrice = Math.round(price * 0.6);
+    const exactComboPrice = findVariantPrice(comboWeight);
+    if (exactComboPrice !== null) currentPrice = exactComboPrice;
+    else if (comboWeight === "500g") currentPrice = Math.round(price * 0.6);
     else if (comboWeight === "1kg") currentPrice = price;
     else if (comboWeight === "2kg") currentPrice = Math.round(price * 1.95);
   } else {

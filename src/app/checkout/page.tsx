@@ -178,7 +178,7 @@ const EMPTY_FORM = {
 
 export default function CheckoutPage() {
   const router = useRouter();
-  const { cart, user, userLoading, refreshCart, refreshUser, notify } = useApp();
+  const { cart, cartLoading, user, userLoading, refreshCart, refreshUser, notify } = useApp();
   const { isStoreOpen } = useStoreStatus();
 
   const [addresses, setAddresses] = useState<Address[]>([]);
@@ -596,7 +596,7 @@ export default function CheckoutPage() {
     return `Pay ${formatINR(payableAmount)} with Razorpay`;
   }
 
-  if (userLoading) {
+  if (userLoading || (cartLoading && cart.items.length === 0)) {
     return (
       <div className="container-page py-20 text-center text-sm text-muted">
         <Loader2 className="h-6 w-6 animate-spin mx-auto mb-3 text-emerald-600" />
@@ -1266,7 +1266,7 @@ export default function CheckoutPage() {
               {cart.items.map((item) => (
                 <li key={item.id} className="flex items-center justify-between gap-2 border-b border-slate-100 pb-1.5">
                   <span className="flex-1 truncate text-slate-700 font-medium">
-                    {item.name} × {item.quantity}
+                    {item.name}{item.variantName ? ` (${item.variantName})` : ""} × {item.quantity}
                   </span>
                   <span className="font-bold text-slate-900">{formatINR(item.totalPrice)}</span>
                 </li>

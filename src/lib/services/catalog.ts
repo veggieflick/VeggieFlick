@@ -13,6 +13,7 @@ import {
 import type { ProductQuery } from "@/lib/validation";
 import { toNumber } from "@/lib/utils";
 import { ALL_PRODUCTS, CORE_CATEGORIES, getLiveProductsList } from "@/lib/data/all-products";
+import { syncCatalogCacheVersion } from "@/lib/services/catalog-cache";
 
 function isUUID(str: string): boolean {
   return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(str);
@@ -265,31 +266,38 @@ export const FALLBACK_CATEGORIES = CORE_CATEGORIES.map((cat, idx) => ({
 export const FALLBACK_PRODUCTS: (ProductCard & { imageUrl?: string; isPreOrder?: boolean; customIngredients?: string[] })[] = ALL_PRODUCTS as any;
 
 export async function listProducts(query: ProductQuery) {
+  const cacheKey = JSON.stringify(query);
+  const cacheState = await syncCatalogCacheVersion().catch(() => null);
+  const cachedList = cacheState?.lists.get(cacheKey);
+  if (cachedList) return cachedList;
+
   try {
     const where = buildFilters(query);
     const offset = (query.page - 1) * query.limit;
 
-    const rows = await db
-      .select(cardColumns)
-      .from(products)
-      .innerJoin(categories, eq(categories.id, products.categoryId))
-      .leftJoin(subCategories, eq(subCategories.id, products.subCategoryId))
-      .innerJoin(productVariants, eq(productVariants.productId, products.id))
-      .leftJoin(inventory, eq(inventory.variantId, productVariants.id))
-      .leftJoin(productImages, and(eq(productImages.productId, products.id), eq(productImages.isPrimary, true)))
-      .where(where)
-      .orderBy(...orderClause(query.sort))
-      .limit(query.limit)
-      .offset(offset);
-
-    const [{ value: total }] = await db
-      .select({ value: count() })
-      .from(products)
-      .innerJoin(categories, eq(categories.id, products.categoryId))
-      .leftJoin(subCategories, eq(subCategories.id, products.subCategoryId))
-      .innerJoin(productVariants, eq(productVariants.productId, products.id))
-      .leftJoin(inventory, eq(inventory.variantId, productVariants.id))
-      .where(where);
+    const [rows, totalRows] = await Promise.all([
+      db
+        .select(cardColumns)
+        .from(products)
+        .innerJoin(categories, eq(categories.id, products.categoryId))
+        .leftJoin(subCategories, eq(subCategories.id, products.subCategoryId))
+        .innerJoin(productVariants, eq(productVariants.productId, products.id))
+        .leftJoin(inventory, eq(inventory.variantId, productVariants.id))
+        .leftJoin(productImages, and(eq(productImages.productId, products.id), eq(productImages.isPrimary, true)))
+        .where(where)
+        .orderBy(...orderClause(query.sort))
+        .limit(query.limit)
+        .offset(offset),
+      db
+        .select({ value: count() })
+        .from(products)
+        .innerJoin(categories, eq(categories.id, products.categoryId))
+        .leftJoin(subCategories, eq(subCategories.id, products.subCategoryId))
+        .innerJoin(productVariants, eq(productVariants.productId, products.id))
+        .leftJoin(inventory, eq(inventory.variantId, productVariants.id))
+        .where(where),
+    ]);
+    const total = totalRows[0]?.value ?? 0;
 
     if (rows && rows.length > 0) {
       const seen = new Set<string>();
@@ -352,7 +360,9 @@ export async function listProducts(query: ProductQuery) {
         console.warn("listProducts variants attach warning:", varErr);
       }
 
-      return { items: uniqueItems, total: Number(total ?? uniqueItems.length) };
+      const result = { items: uniqueItems, total: Number(total ?? uniqueItems.length) };
+      cacheState?.lists.set(cacheKey, result);
+      return result;
     }
   } catch (err) {
     console.warn("listProducts query error:", err);
@@ -408,6 +418,7 @@ function getActiveFallbackProducts(): (ProductCard & { imageUrl?: string })[] {
         price,
         discountPercentage: Math.round(((mrp - price) / (mrp || 1)) * 100) || 20,
         availableStock: stock,
+        variants: (live as any)?.variants || p.variants,
         customIngredients: live?.customIngredients || p.customIngredients,
       };
     });
@@ -485,6 +496,8 @@ export async function listCollection(
 }
 
 export async function listCategories() {
+  const cacheState = await syncCatalogCacheVersion().catch(() => null);
+  if (cacheState?.categories && cacheState.categories.length > 0) return cacheState.categories;
   try {
     const rows = await db
       .select({
@@ -501,7 +514,10 @@ export async function listCategories() {
       .where(eq(categories.status, "active"))
       .orderBy(asc(categories.sortOrder));
 
-    if (rows && rows.length > 0) return rows;
+    if (rows && rows.length > 0) {
+      if (cacheState) cacheState.categories = rows;
+      return rows;
+    }
   } catch (err) {
     console.warn("listCategories query error:", err);
   }
@@ -544,7 +560,8 @@ export async function getCategoryBySlug(slug: string) {
   return FALLBACK_CATEGORIES.find((c) => c.slug === slug) ?? null;
 }
 
-export async function getProductBySlug(slug: string) {
+async function _fetchProductBySlugUncached(slug: string) {
+  const cacheState = await syncCatalogCacheVersion().catch(() => null);
   const isUuidSlug = isUUID(slug);
   const cleanKeyword = slug
     .replace(/^prod-/, "")
@@ -554,33 +571,31 @@ export async function getProductBySlug(slug: string) {
     .trim();
 
   const liveList = getLiveProductsList();
-  const liveMatch = liveList.find(
+  const exactLiveMatch = liveList.find(
     (l) =>
       l.id === slug ||
       l.slug === slug ||
-      l.name.toLowerCase().trim() === slug.replace(/-/g, " ").toLowerCase().trim() ||
-      (cleanKeyword.length > 2 &&
+      l.name.toLowerCase().trim() === slug.replace(/-/g, " ").toLowerCase().trim()
+  );
+  const liveMatch =
+    exactLiveMatch ||
+    liveList.find(
+      (l) =>
+        cleanKeyword.length > 2 &&
         (l.id.toLowerCase().includes(cleanKeyword.toLowerCase()) ||
           l.slug.toLowerCase().includes(cleanKeyword.toLowerCase()) ||
-          l.name.toLowerCase().includes(cleanKeyword.toLowerCase())))
-  );
+          l.name.toLowerCase().includes(cleanKeyword.toLowerCase()))
+    );
 
   try {
-    const dbConditions = [
+    const exactConditions = [
       eq(products.slug, slug),
       ilike(products.name, slug.replace(/-/g, " ")),
     ];
-    if (isUuidSlug) dbConditions.push(eq(products.id, slug));
-    if (liveMatch) {
-      if (liveMatch.slug) dbConditions.push(eq(products.slug, liveMatch.slug));
-      if (liveMatch.name) dbConditions.push(ilike(products.name, liveMatch.name));
-    }
-    if (cleanKeyword.length > 2) {
-      dbConditions.push(ilike(products.slug, `%${cleanKeyword}%`));
-      dbConditions.push(ilike(products.name, `%${cleanKeyword}%`));
-    }
+    if (isUuidSlug) exactConditions.push(eq(products.id, slug));
+    if (exactLiveMatch?.slug) exactConditions.push(eq(products.slug, exactLiveMatch.slug));
 
-    const [row] = await db
+    let [row] = await db
       .select({
         product: products,
         categoryName: categories.name,
@@ -589,49 +604,72 @@ export async function getProductBySlug(slug: string) {
       })
       .from(products)
       .innerJoin(categories, eq(categories.id, products.categoryId))
-      .where(and(or(...dbConditions), eq(products.status, "active")))
+      .where(and(or(...exactConditions), eq(products.status, "active")))
       .limit(1);
 
+    if (!row) {
+      const fuzzyConditions = [];
+      if (liveMatch?.slug) fuzzyConditions.push(eq(products.slug, liveMatch.slug));
+      if (liveMatch?.name) fuzzyConditions.push(ilike(products.name, liveMatch.name));
+      if (cleanKeyword.length > 2) {
+        fuzzyConditions.push(ilike(products.slug, `%${cleanKeyword}%`));
+        fuzzyConditions.push(ilike(products.name, `%${cleanKeyword}%`));
+      }
+      if (fuzzyConditions.length > 0) {
+        [row] = await db
+          .select({
+            product: products,
+            categoryName: categories.name,
+            categorySlug: categories.slug,
+            categoryIcon: categories.icon,
+          })
+          .from(products)
+          .innerJoin(categories, eq(categories.id, products.categoryId))
+          .where(and(or(...fuzzyConditions), eq(products.status, "active")))
+          .limit(1);
+      }
+    }
+
     if (row) {
-      const variants = await db
-        .select({
-          id: productVariants.id,
-          variantName: productVariants.variantName,
-          weight: productVariants.weight,
-          unit: productVariants.unit,
-          mrp: productVariants.mrp,
-          sellingPrice: productVariants.sellingPrice,
-          discountPercentage: productVariants.discountPercentage,
-          taxPercentage: productVariants.taxPercentage,
-          isDefault: productVariants.isDefault,
-          availableStock: inventory.availableStock,
-        })
-        .from(productVariants)
-        .leftJoin(inventory, eq(inventory.variantId, productVariants.id))
-        .where(and(eq(productVariants.productId, row.product.id), eq(productVariants.status, "active")))
-        .orderBy(asc(productVariants.weight), asc(productVariants.sellingPrice));
-
-      const images = await db
-        .select()
-        .from(productImages)
-        .where(eq(productImages.productId, row.product.id))
-        .orderBy(asc(productImages.displayOrder));
-
-      const productReviews = await db
-        .select({
-          id: reviews.id,
-          rating: reviews.rating,
-          reviewTitle: reviews.reviewTitle,
-          review: reviews.review,
-          isVerifiedPurchase: reviews.isVerifiedPurchase,
-          createdAt: reviews.createdAt,
-          authorName: profiles.fullName,
-        })
-        .from(reviews)
-        .innerJoin(profiles, eq(profiles.id, reviews.profileId))
-        .where(eq(reviews.productId, row.product.id))
-        .orderBy(desc(reviews.createdAt))
-        .limit(12);
+      const [variants, images, productReviews] = await Promise.all([
+        db
+          .select({
+            id: productVariants.id,
+            variantName: productVariants.variantName,
+            weight: productVariants.weight,
+            unit: productVariants.unit,
+            mrp: productVariants.mrp,
+            sellingPrice: productVariants.sellingPrice,
+            discountPercentage: productVariants.discountPercentage,
+            taxPercentage: productVariants.taxPercentage,
+            isDefault: productVariants.isDefault,
+            availableStock: inventory.availableStock,
+          })
+          .from(productVariants)
+          .leftJoin(inventory, eq(inventory.variantId, productVariants.id))
+          .where(and(eq(productVariants.productId, row.product.id), eq(productVariants.status, "active")))
+          .orderBy(asc(productVariants.weight), asc(productVariants.sellingPrice)),
+        db
+          .select()
+          .from(productImages)
+          .where(eq(productImages.productId, row.product.id))
+          .orderBy(asc(productImages.displayOrder)),
+        db
+          .select({
+            id: reviews.id,
+            rating: reviews.rating,
+            reviewTitle: reviews.reviewTitle,
+            review: reviews.review,
+            isVerifiedPurchase: reviews.isVerifiedPurchase,
+            createdAt: reviews.createdAt,
+            authorName: profiles.fullName,
+          })
+          .from(reviews)
+          .innerJoin(profiles, eq(profiles.id, reviews.profileId))
+          .where(eq(reviews.productId, row.product.id))
+          .orderBy(desc(reviews.createdAt))
+          .limit(12),
+      ]);
 
       const finalName = row.product.name;
       const finalTamilName = row.product.tamilName || liveMatch?.tamilName;
@@ -662,7 +700,7 @@ export async function getProductBySlug(slug: string) {
         ? images
         : (liveMatch?.imageUrl ? [{ id: "img-live-1", productId: row.product.id, imageUrl: liveMatch.imageUrl, thumbnailUrl: null, displayOrder: 0, isPrimary: true, createdAt: new Date() }] : []);
 
-      return {
+      const productDetail = {
         ...row.product,
         name: finalName,
         tamilName: finalTamilName,
@@ -679,6 +717,8 @@ export async function getProductBySlug(slug: string) {
         images: finalImages,
         reviews: productReviews,
       };
+      cacheState?.productsBySlug.set(slug, productDetail);
+      return productDetail;
     }
   } catch (err) {
     console.warn("getProductBySlug db error:", err);
@@ -767,11 +807,11 @@ export async function getProductBySlug(slug: string) {
     categoryName: fb.categoryName,
     categorySlug: fb.categorySlug,
     categoryIcon: "vegetables",
-    variants: [
+    variants: (fb as ProductCard).variants?.length ? ((fb as ProductCard).variants!.map((v) => ({ ...v, taxPercentage: 0 }))) : [
       {
         id: fb.variantId || `var-${fb.id}`,
-        variantName: fb.variantName || "500 g",
-        weight: 0.5,
+        variantName: fb.variantName || "100 g",
+        weight: 0.1,
         unit: fb.unit || "g",
         mrp: finalFbMrp,
         sellingPrice: finalFbPrice,
@@ -788,9 +828,21 @@ export async function getProductBySlug(slug: string) {
   };
 }
 
-export type ProductDetail = NonNullable<Awaited<ReturnType<typeof getProductBySlug>>>;
+export type ProductDetail = NonNullable<Awaited<ReturnType<typeof _fetchProductBySlugUncached>>>;
+
+export async function getProductBySlug(slug: string): Promise<ProductDetail | null> {
+  const cacheState = await syncCatalogCacheVersion().catch(() => null);
+  const cachedProd = cacheState?.productsBySlug.get(slug) as ProductDetail | undefined;
+  if (cachedProd) return cachedProd;
+  return _fetchProductBySlugUncached(slug);
+}
 
 export async function getRelatedProducts(categorySlug: string, excludeId: string, limit = 6) {
+  const relKey = `${categorySlug}:${excludeId}:${limit}`;
+  const cacheState = await syncCatalogCacheVersion().catch(() => null);
+  const cachedRel = cacheState?.related.get(relKey);
+  if (cachedRel) return cachedRel;
+
   try {
     const rows = await db
       .select(cardColumns)
@@ -798,7 +850,7 @@ export async function getRelatedProducts(categorySlug: string, excludeId: string
       .innerJoin(categories, eq(categories.id, products.categoryId))
       .innerJoin(
         productVariants,
-        and(eq(productVariants.productId, products.id), eq(productVariants.isDefault, true)),
+        and(eq(productVariants.productId, products.id), eq(productVariants.status, "active"), eq(productVariants.isDefault, true)),
       )
       .leftJoin(inventory, eq(inventory.variantId, productVariants.id))
       .leftJoin(productImages, and(eq(productImages.productId, products.id), eq(productImages.isPrimary, true)))
@@ -807,7 +859,57 @@ export async function getRelatedProducts(categorySlug: string, excludeId: string
       )
       .orderBy(desc(products.soldCount))
       .limit(limit);
-    if (rows.length > 0) return rows.map(mapCard);
+    if (rows.length > 0) {
+      const cards = rows.map(mapCard);
+      try {
+        const relIds = cards.map((c) => c.id);
+        const varRows = await db
+          .select({
+            id: productVariants.id,
+            productId: productVariants.productId,
+            variantName: productVariants.variantName,
+            weight: productVariants.weight,
+            unit: productVariants.unit,
+            mrp: productVariants.mrp,
+            sellingPrice: productVariants.sellingPrice,
+            discountPercentage: productVariants.discountPercentage,
+            isDefault: productVariants.isDefault,
+            availableStock: inventory.availableStock,
+          })
+          .from(productVariants)
+          .leftJoin(inventory, eq(inventory.variantId, productVariants.id))
+          .where(and(inArray(productVariants.productId, relIds), eq(productVariants.status, "active")))
+          .orderBy(asc(productVariants.weight), asc(productVariants.sellingPrice));
+
+        const vMap = new Map<string, ProductCardVariant[]>();
+        for (const v of varRows) {
+          const sell = toNumber(v.sellingPrice);
+          const m = toNumber(v.mrp);
+          const disc = m > sell ? Math.round(((m - sell) / m) * 100) : toNumber(v.discountPercentage);
+          const list = vMap.get(v.productId) ?? [];
+          list.push({
+            id: v.id,
+            variantName: v.variantName,
+            weight: toNumber(v.weight),
+            unit: v.unit,
+            mrp: m,
+            sellingPrice: sell,
+            discountPercentage: disc,
+            availableStock: v.availableStock ?? 0,
+            isDefault: Boolean(v.isDefault),
+          });
+          vMap.set(v.productId, list);
+        }
+        for (const c of cards) {
+          const vs = vMap.get(c.id);
+          if (vs && vs.length > 0) c.variants = vs;
+        }
+      } catch (varErr) {
+        console.warn("getRelatedProducts variants warning:", varErr);
+      }
+      cacheState?.related.set(relKey, cards);
+      return cards;
+    }
   } catch (err) {
     console.warn("getRelatedProducts db error:", err);
   }
@@ -871,6 +973,8 @@ export async function searchSuggestions(term: string, limit = 8) {
 }
 
 export async function catalogCounts() {
+  const cacheState = await syncCatalogCacheVersion().catch(() => null);
+  if (cacheState?.counts) return cacheState.counts;
   try {
     const [row] = await db
       .select({
@@ -881,7 +985,11 @@ export async function catalogCounts() {
       .where(eq(products.status, "active"));
     const pCount = Number(row?.productCount ?? 0);
     const oCount = Number(row?.organicCount ?? 0);
-    if (pCount > 0) return { productCount: pCount, organicCount: oCount };
+    if (pCount > 0) {
+      const res = { productCount: pCount, organicCount: oCount };
+      if (cacheState) cacheState.counts = res;
+      return res;
+    }
   } catch (err) {
     console.warn("catalogCounts error:", err);
   }

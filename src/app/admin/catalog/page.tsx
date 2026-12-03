@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState, useCallback } from "react";
+import { useRouter } from "next/navigation";
 import {
   Search,
   Plus,
@@ -96,6 +97,7 @@ const CATEGORIES = [
 ];
 
 export default function AdminCatalogPage() {
+  const router = useRouter();
   const [products, setProducts] = useState<Product[]>([]);
   const [loading, setLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState("");
@@ -151,7 +153,7 @@ export default function AdminCatalogPage() {
 
   const fetchProducts = useCallback(async () => {
     try {
-      const res = await fetch("/api/v1/admin/products");
+      const res = await fetch("/api/v1/admin/products", { cache: "no-store" });
       const data = await res.json();
       if (data.products && Array.isArray(data.products)) {
         setProducts(data.products);
@@ -166,7 +168,7 @@ export default function AdminCatalogPage() {
 
   useEffect(() => {
     let active = true;
-    fetch("/api/v1/admin/products")
+    fetch("/api/v1/admin/products", { cache: "no-store" })
       .then((res) => res.json())
       .then((data) => {
         if (active && data.products && Array.isArray(data.products)) {
@@ -189,10 +191,31 @@ export default function AdminCatalogPage() {
     };
   }, [showMessage]);
 
+  const inferPackKey = (variantName?: string): PackKey | null => {
+    const lower = (variantName || "").toLowerCase();
+    if (/\b100\s*g\b/.test(lower)) return "100g";
+    if (lower.includes("250")) return "250g";
+    if (lower.includes("500")) return "500g";
+    if (lower.includes("1 kg") || lower.includes("1kg")) return "1kg";
+    return null;
+  };
+
   // Inline edit handlers
   const handleInlineChange = (id: string, field: keyof Product, value: any) => {
     setProducts((prev) =>
-      prev.map((p) => (p.id === id ? { ...p, [field]: value } : p))
+      prev.map((p) => {
+        if (p.id !== id) return p;
+        const next: Product = { ...p, [field]: value };
+        const defPack = inferPackKey(p.variantName);
+        if (defPack && (field === "price" || field === "mrp")) {
+          const priceField = defPack === "100g" ? "price100" : defPack === "250g" ? "price250" : defPack === "500g" ? "price500" : "price1kg";
+          const mrpField = defPack === "100g" ? "mrp100" : defPack === "250g" ? "mrp250" : defPack === "500g" ? "mrp500" : "mrp1kg";
+          if (field === "price") next[priceField] = Number(value);
+          if (field === "mrp") next[mrpField] = Number(value);
+          next._dirtyPacks = { ...(p._dirtyPacks || {}), [defPack]: true };
+        }
+        return next;
+      })
     );
   };
 
@@ -206,8 +229,11 @@ export default function AdminCatalogPage() {
     setProducts((prev) =>
       prev.map((p) => {
         if (p.id !== id) return p;
+        const defPack = inferPackKey(p.variantName);
+        const syncDefaultPrice = defPack === pack && numVal !== undefined && numVal > 0 ? { price: numVal } : {};
         return {
           ...p,
+          ...syncDefaultPrice,
           [field]: numVal,
           _dirtyPacks: { ...(p._dirtyPacks || {}), [pack]: true },
         };
@@ -268,6 +294,7 @@ export default function AdminCatalogPage() {
         setTimeout(() => setSavedSuccessId(null), 3000);
         showMessage(`Saved "${product.name}" permanently to PostgreSQL DB!`, "success");
         await fetchProducts();
+        router.refresh();
       } else {
         throw new Error(data.error || "Save failed");
       }
@@ -479,7 +506,8 @@ export default function AdminCatalogPage() {
         if (data.success) {
           showMessage("Product updated in Supabase DB!", "success");
           setIsModalOpen(false);
-          fetchProducts();
+          await fetchProducts();
+          router.refresh();
         } else {
           throw new Error(data.error || "Update failed");
         }
@@ -493,7 +521,8 @@ export default function AdminCatalogPage() {
         if (data.success) {
           showMessage("New product created in Supabase DB!", "success");
           setIsModalOpen(false);
-          fetchProducts();
+          await fetchProducts();
+          router.refresh();
         } else {
           throw new Error(data.error || "Create failed");
         }
@@ -516,6 +545,7 @@ export default function AdminCatalogPage() {
       if (data.success) {
         showMessage(`Product "${name}" deleted!`, "success");
         setProducts((prev) => prev.filter((p) => p.id !== id));
+        router.refresh();
       } else {
         throw new Error(data.error || "Delete failed");
       }

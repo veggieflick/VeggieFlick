@@ -10,6 +10,7 @@ import {
   products,
 } from "@/db/schema";
 import { ALL_PRODUCTS, getLiveProductsList } from "@/lib/data/all-products";
+import { invalidateCatalogCache } from "@/lib/services/catalog-cache";
 import { BACK_OFFICE_ROLES, getSession } from "@/lib/auth";
 import {
   classifyPackKey,
@@ -230,10 +231,10 @@ export async function GET() {
       });
     }
 
-    return NextResponse.json({
-      success: true,
-      products: resultList,
-    });
+    return NextResponse.json(
+      { success: true, products: resultList },
+      { headers: { "Cache-Control": "no-store, no-cache, must-revalidate, max-age=0" } }
+    );
   } catch (error) {
     console.error("Failed to fetch admin products:", error);
     return NextResponse.json(
@@ -325,8 +326,8 @@ export async function POST(request: Request) {
       .insert(productVariants)
       .values({
         productId: newProduct.id,
-        variantName: variantName || "250 g",
-        weight: "0.250",
+        variantName: variantName || "100 g",
+        weight: "0.100",
         unit: unit || "g",
         mrp: String(numMrp),
         sellingPrice: String(numPrice),
@@ -353,7 +354,10 @@ export async function POST(request: Request) {
       await upsertPrimaryProductImage(newProduct.id, String(imageUrl));
     }
 
+    await invalidateCatalogCache();
     revalidatePath("/", "layout");
+    revalidatePath("/");
+    revalidatePath("/offers");
     revalidatePath("/shop");
     revalidatePath("/admin");
     revalidatePath("/admin/catalog");

@@ -14,13 +14,11 @@ export const dynamic = "force-dynamic";
 export default async function HomePage() {
   const [
     choppedVegProducts,
-    fruitProducts,
-    sproutsProducts,
+    comboProducts,
     counts,
   ] = await Promise.all([
     listCollection({ category: "chopped-vegetables" }, 10, "popularity"),
-    listCollection({ category: "chopped-fruits" }, 6, "popularity"),
-    listCollection({ category: "sprouts" }, 4, "popularity"),
+    listCollection({ category: "combos" }, 6, "popularity"),
     catalogCounts(),
   ]);
 
@@ -163,7 +161,7 @@ export default async function HomePage() {
       </AnimatedSection>
 
       {/* 3. RECIPE MEAL KITS COMBO (KG-WISE SELECTOR & WHATSAPP) */}
-      <ComboKitsSection />
+      <ComboKitsSection liveCombos={comboProducts} />
 
       {/* 4. WHATSAPP DIRECT ORDER & SUPPORT BANNER */}
       <AnimatedSection className="container-page pb-14 pt-6">

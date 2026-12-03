@@ -98,7 +98,7 @@ export async function upsertProductPackVariants(
         })
         .where(eq(productVariants.id, matching.id));
     } else {
-      const makeDefault = !hasDefault && spec.key === "250g";
+      const makeDefault = !hasDefault && spec.key === "100g";
       const [inserted] = await db
         .insert(productVariants)
         .values({
@@ -137,6 +137,7 @@ export async function upsertProductPackVariants(
 
   if (refreshed.length > 0 && !refreshed.some((v) => v.isDefault)) {
     const preferred =
+      refreshed.find((v) => classifyPackKey(v.variantName) === "100g") ||
       refreshed.find((v) => classifyPackKey(v.variantName) === "250g") ||
       refreshed.find((v) => classifyPackKey(v.variantName) === "500g") ||
       refreshed[0];

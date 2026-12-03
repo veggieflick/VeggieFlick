@@ -149,6 +149,7 @@ export function ProductCard({ product, index = 0 }: { product: ProductCardData; 
         price={cardData.price}
         categorySlug={cardData.categorySlug}
         subCategorySlug={cardData.subCategorySlug}
+        variants={product.variants}
         customIngredientsList={
           cardData.customIngredients && cardData.customIngredients.length > 0
             ? cardData.customIngredients.map((name) => ({

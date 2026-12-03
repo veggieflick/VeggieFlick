@@ -8,6 +8,7 @@ import { useStoreStatus } from "@/components/store-status-context";
 import { formatINR } from "@/lib/utils";
 import { motion } from "framer-motion";
 import { CustomIngredientModal, COMBO_INGREDIENTS } from "@/components/custom-ingredient-modal";
+import type { ProductCardData } from "@/components/product-card";
 
 type ComboKit = {
   id: string;
@@ -128,10 +129,31 @@ const COMBO_KITS: ComboKit[] = [
   },
 ];
 
-export function ComboKitsSection() {
+export function ComboKitsSection({ liveCombos = [] }: { liveCombos?: ProductCardData[] }) {
   const { addItem, setDrawerOpen, notify } = useApp();
   const { isStoreOpen } = useStoreStatus();
-  const [activeKit, setActiveKit] = useState<ComboKit | null>(null);
+  const [activeKit, setActiveKit] = useState<(ComboKit & { variants?: ProductCardData["variants"] }) | null>(null);
+
+  const resolvedKits = COMBO_KITS.map((kit) => {
+    const kw = kit.comboKey.replace("combo-", "");
+    const match = liveCombos.find(
+      (lc) =>
+        lc.id === kit.productId ||
+        lc.slug.toLowerCase().includes(kw) ||
+        lc.name.toLowerCase().includes(kw) ||
+        (kw === "biryani" && lc.name.toLowerCase().includes("biriyani")) ||
+        (kw === "bisibele" && (lc.name.toLowerCase().includes("bisibella") || lc.slug.toLowerCase().includes("bisimila")))
+    );
+    if (!match) return kit;
+    return {
+      ...kit,
+      productId: match.id,
+      variantId: match.variantId,
+      price: match.price,
+      originalPrice: match.mrp > match.price ? match.mrp : kit.originalPrice,
+      variants: match.variants,
+    };
+  });
 
   const handleConfirmCombo = async (kit: ComboKit, data: { weight: string; price: number; ingredients: string[] }) => {
     if (!isStoreOpen) {
@@ -187,7 +209,7 @@ export function ComboKitsSection() {
         </motion.div>
 
         <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-4">
-          {COMBO_KITS.map((kit, index) => (
+          {resolvedKits.map((kit, index) => (
             <motion.div
               key={kit.id}
               initial={{ opacity: 0, y: 24 }}
@@ -280,6 +302,7 @@ export function ComboKitsSection() {
           productName={activeKit.name}
           price={activeKit.price}
           categorySlug="vegetable-rice-aviyal-combo"
+          variants={activeKit.variants}
           customIngredientsList={COMBO_INGREDIENTS[activeKit.comboKey]}
           onConfirm={(data) => handleConfirmCombo(activeKit, data)}
         />

@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { cache } from "react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { getProductBySlug, getRelatedProducts } from "@/lib/services/catalog";
@@ -9,12 +10,14 @@ import { formatDateIST } from "@/lib/utils";
 
 export const dynamic = "force-dynamic";
 
+const loadProduct = cache(async (slug: string) => getProductBySlug(slug));
+
 type Params = Promise<{ slug: string }>;
 
 export async function generateMetadata({ params }: { params: Params }): Promise<Metadata> {
   const resolved = await Promise.resolve(params);
   const slug = resolved.slug;
-  const product = await getProductBySlug(slug);
+  const product = await loadProduct(slug);
   if (!product) return { title: "Product not found" };
 
   return {
@@ -32,7 +35,7 @@ export async function generateMetadata({ params }: { params: Params }): Promise<
 export default async function ProductPage({ params }: { params: Params }) {
   const resolved = await Promise.resolve(params);
   const slug = resolved.slug;
-  const product = await getProductBySlug(slug);
+  const product = await loadProduct(slug);
   if (!product) notFound();
 
   const related = await getRelatedProducts(product.categorySlug, product.id, 8);
