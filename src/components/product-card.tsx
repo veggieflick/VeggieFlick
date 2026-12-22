@@ -95,9 +95,7 @@ export function ProductCard({ product, index = 0 }: { product: ProductCardData; 
     cardData.name.toLowerCase().includes("salad") ||
     cardData.categorySlug === "vegetable-salad-fruit-salad" ||
     cardData.categorySlug === "vegetable-rice-aviyal-combo" ||
-    cardData.categorySlug === "sprouts-combo" ||
     cardData.categorySlug === "recipe-combo-kits" ||
-    cardData.categorySlug.includes("combo") ||
     !!cardData.customIngredients?.length ||
     !!cardData.subCategorySlug;
 
@@ -172,10 +170,9 @@ export function ProductCard({ product, index = 0 }: { product: ProductCardData; 
         }}
       />
       <motion.article
-        initial={{ opacity: 0, y: 16 }}
-        whileInView={{ opacity: 1, y: 0 }}
-        viewport={{ once: true }}
-        transition={{ duration: 0.4, delay: Math.min(index * 0.04, 0.3) }}
+        initial={false}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: 0.25, delay: Math.min(index * 0.02, 0.16) }}
         whileHover={{ y: -4 }}
         className="card group relative flex h-full flex-col overflow-hidden bg-white border border-slate-200/90 shadow-xs hover:shadow-xl transition-all rounded-2xl"
       >

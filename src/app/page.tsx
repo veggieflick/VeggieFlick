@@ -79,11 +79,11 @@ export default async function HomePage() {
                 className="object-cover transition-transform duration-700 hover:scale-105"
               />
               <div className="absolute inset-0 bg-gradient-to-t from-emerald-950/70 via-transparent to-transparent" />
-              <div className="absolute bottom-4 left-4 right-4 text-white">
+              <div className="absolute bottom-14 left-4 right-4 text-white md:bottom-16">
                 <span className="rounded-full bg-emerald-500/90 px-3 py-1 text-[10px] font-extrabold uppercase tracking-widest backdrop-blur-sm shadow-sm">
                   Daily Fresh
                 </span>
-                <p className="mt-1 text-xs font-bold text-white/95">
+                <p className="mt-1 text-xs font-bold text-white/95 drop-shadow-sm">
                   Cleaned, Cut & Delivered Across KK Nagar Doorsteps
                 </p>
               </div>

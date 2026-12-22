@@ -125,14 +125,14 @@ async function main() {
         );
         if (imgRes.rows.length > 0) {
           await client.query(
-            "UPDATE product_images SET image_url = $1, alt_text = $2 WHERE id = $3",
-            [p.imageUrl, p.name, imgRes.rows[0].id]
+            "UPDATE product_images SET image_url = $1, thumbnail_url = $1 WHERE id = $2",
+            [p.imageUrl, imgRes.rows[0].id]
           );
         } else {
           await client.query(
-            `INSERT INTO product_images (product_id, image_url, alt_text, is_primary, sort_order)
-             VALUES ($1, $2, $3, true, 0)`,
-            [productId, p.imageUrl, p.name]
+            `INSERT INTO product_images (product_id, image_url, thumbnail_url, is_primary, display_order)
+             VALUES ($1, $2, $2, true, 0)`,
+            [productId, p.imageUrl]
           );
         }
       }
@@ -151,9 +151,10 @@ async function main() {
       for (const v of p.variants || []) {
         const vRes = await client.query(
           `SELECT id FROM product_variants
-            WHERE product_id = $1 AND variant_name = $2
+            WHERE id = $1 OR (product_id = $2 AND variant_name = $3)
+            ORDER BY CASE WHEN id = $1 THEN 0 ELSE 1 END
             LIMIT 1`,
-          [productId, v.variantName]
+          [v.id, productId, v.variantName]
         );
 
         let variantId;
@@ -161,16 +162,18 @@ async function main() {
           variantId = vRes.rows[0].id;
           await client.query(
             `UPDATE product_variants
-                SET weight = $1,
-                    unit = $2,
-                    mrp = $3,
-                    selling_price = $4,
-                    discount_percentage = $5,
-                    is_default = $6,
+                SET variant_name = $1,
+                    weight = $2,
+                    unit = $3,
+                    mrp = $4,
+                    selling_price = $5,
+                    discount_percentage = $6,
+                    is_default = $7,
                     status = 'active',
                     updated_at = NOW()
-              WHERE id = $7`,
+              WHERE id = $8`,
             [
+              v.variantName,
               String(v.weight ?? 0.1),
               v.unit || "g",
               String(v.mrp),
