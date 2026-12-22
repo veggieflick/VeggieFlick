@@ -1,11 +1,15 @@
 "use client";
 
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
+import { DEFAULT_DELIVERY_CONFIG, formatDeliveryChargeBanner } from "@/lib/delivery-slabs";
+
+const DEFAULT_DELIVERY_BANNER = formatDeliveryChargeBanner(DEFAULT_DELIVERY_CONFIG);
 
 type StoreStatusContextType = {
   isStoreOpen: boolean;
   announcementText: string;
   announcementActive: boolean;
+  deliveryBanner: string;
   toggleStoreStatus: () => void;
   setStoreOpen: (open: boolean) => void;
 };
@@ -14,6 +18,7 @@ const StoreStatusContext = createContext<StoreStatusContextType>({
   isStoreOpen: true,
   announcementText: "",
   announcementActive: false,
+  deliveryBanner: DEFAULT_DELIVERY_BANNER,
   toggleStoreStatus: () => {},
   setStoreOpen: () => {},
 });
@@ -22,6 +27,7 @@ export function StoreStatusProvider({ children }: { children: ReactNode }) {
   const [isStoreOpen, setIsStoreOpen] = useState<boolean>(true);
   const [announcementText, setAnnouncementText] = useState<string>("");
   const [announcementActive, setAnnouncementActive] = useState<boolean>(false);
+  const [deliveryBanner, setDeliveryBanner] = useState<string>(DEFAULT_DELIVERY_BANNER);
 
   useEffect(() => {
     let active = true;
@@ -37,6 +43,9 @@ export function StoreStatusProvider({ children }: { children: ReactNode }) {
           }
           if (typeof json.data.announcementActive === "boolean") {
             setAnnouncementActive(json.data.announcementActive);
+          }
+          if (typeof json.data.deliveryBanner === "string" && json.data.deliveryBanner) {
+            setDeliveryBanner(json.data.deliveryBanner);
           }
         }
       })
@@ -85,7 +94,7 @@ export function StoreStatusProvider({ children }: { children: ReactNode }) {
 
   return (
     <StoreStatusContext.Provider
-      value={{ isStoreOpen, announcementText, announcementActive, toggleStoreStatus, setStoreOpen }}
+      value={{ isStoreOpen, announcementText, announcementActive, deliveryBanner, toggleStoreStatus, setStoreOpen }}
     >
       {children}
     </StoreStatusContext.Provider>

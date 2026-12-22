@@ -1,3 +1,4 @@
+import { revalidatePath } from "next/cache";
 import { asc, eq } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/db";
@@ -115,6 +116,7 @@ export async function PATCH(request: Request) {
       await db.update(deliverySlots).set(updates).where(eq(deliverySlots.id, payload.slotUpdate.id));
     }
 
+    revalidatePath("/", "layout");
     return ok({ updated: true, ...(savedConfig ? { config: savedConfig } : {}) });
   });
 }

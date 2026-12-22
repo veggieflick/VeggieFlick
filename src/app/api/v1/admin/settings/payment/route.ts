@@ -109,7 +109,7 @@ export async function GET() {
       isEnabled: isConfigured,
       webhookUrl: `${siteUrl.replace(/\/$/, "")}/api/webhooks/razorpay`,
       supportedMethods: [
-        "Razorpay UPI (Google Pay, PhonePe, Paytm, BHIM, QR Code)",
+        "Razorpay UPI (Google Pay, PhonePe, Paytm, BHIM)",
         "Credit / Debit Cards (Visa, MasterCard, RuPay via Razorpay)",
         "Net Banking & Wallets (via Razorpay)",
         "Cash on Delivery (COD)",

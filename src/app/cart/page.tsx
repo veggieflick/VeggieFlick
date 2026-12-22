@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { Minus, Plus, Tag, Trash2 } from "lucide-react";
 import { useApp } from "@/components/providers";
+import { useStoreStatus } from "@/components/store-status-context";
 import { formatINR } from "@/lib/utils";
 import { Breadcrumb, CategoryIconTile, EmptyState } from "@/components/ui/primitives";
 import { ProductCard, type ProductCardData } from "@/components/product-card";
@@ -16,6 +17,7 @@ type Coupon = {
 
 export default function CartPage() {
   const { cart, cartLoading, setQuantity, removeItem, clearCart, applyCoupon, removeCoupon } = useApp();
+  const { deliveryBanner } = useStoreStatus();
   const [code, setCode] = useState("");
   const [coupons, setCoupons] = useState<Coupon[]>([]);
   const [recommended, setRecommended] = useState<ProductCardData[]>([]);
@@ -45,7 +47,7 @@ export default function CartPage() {
       ) : cart.items.length === 0 ? (
         <EmptyState
           title="Your basket is empty"
-          description="Fresh vegetables, fruits and ready-to-cook kits are just a tap away. Per-order delivery ₹30–₹100 by distance."
+          description={`Fresh vegetables, fruits and ready-to-cook kits are just a tap away. ${deliveryBanner}.`}
           action={
             <Link href="/shop" className="btn btn-primary">
               Start shopping
@@ -57,7 +59,7 @@ export default function CartPage() {
           <section aria-label="Basket items">
             <div className="card mb-4 p-4 border border-amber-200 bg-amber-50/60">
               <p className="text-[13px] font-semibold text-amber-950">
-                Per-Order Delivery Charge: ₹30 – ₹100 based on distance from K.K. Nagar Hub (No Free Delivery).
+                {deliveryBanner}
               </p>
             </div>
 

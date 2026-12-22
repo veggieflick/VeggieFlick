@@ -17,7 +17,6 @@ import {
   Smartphone,
   Building2,
   Lock,
-  Wallet,
 } from "lucide-react";
 import { useApp } from "@/components/providers";
 import { useStoreStatus } from "@/components/store-status-context";
@@ -178,7 +177,7 @@ const EMPTY_FORM = {
 
 export default function CheckoutPage() {
   const router = useRouter();
-  const { cart, cartLoading, user, userLoading, refreshCart, refreshUser, notify } = useApp();
+  const { cart, cartLoading, user, userLoading, refreshCart, notify } = useApp();
   const { isStoreOpen } = useStoreStatus();
 
   const [addresses, setAddresses] = useState<Address[]>([]);
@@ -193,8 +192,8 @@ export default function CheckoutPage() {
     [addresses, addressId],
   );
 
-  // Dedicated Payment State (Razorpay Gateway + COD + Wallet)
-  const [paymentMode, setPaymentMode] = useState<"razorpay" | "cod" | "wallet">("razorpay");
+  // Dedicated Payment State (Razorpay Gateway + COD)
+  const [paymentMode, setPaymentMode] = useState<"razorpay" | "cod">("razorpay");
   const [razorpaySubMethod, setRazorpaySubMethod] = useState<"upi" | "card" | "netbanking">("upi");
   const [selectedUpiApp, setSelectedUpiApp] = useState<"gpay" | "phonepe" | "paytm" | "any">("gpay");
   const [selectedBank, setSelectedBank] = useState<string>("HDFC");
@@ -397,11 +396,9 @@ export default function CheckoutPage() {
     const activeSlotId = slotId || slots[0]?.id || "slot-next-day-early";
 
     // Determine final payment method for backend
-    let activeMethod: "cod" | "upi" | "card" | "netbanking" | "wallet" = "upi";
+    let activeMethod: "cod" | "upi" | "card" | "netbanking" = "upi";
     if (paymentMode === "cod") {
       activeMethod = "cod";
-    } else if (paymentMode === "wallet") {
-      activeMethod = "wallet";
     } else if (razorpaySubMethod === "card") {
       activeMethod = "card";
     } else if (razorpaySubMethod === "netbanking") {
@@ -435,14 +432,6 @@ export default function CheckoutPage() {
       if (activeMethod === "cod") {
         await refreshCart();
         notify(`Order ${json.data.orderNumber} placed successfully with Cash on Delivery!`);
-        router.push(`/orders/${json.data.orderId}?placed=1`);
-        return;
-      }
-
-      // Wallet Flow
-      if (activeMethod === "wallet") {
-        await Promise.all([refreshCart(), refreshUser()]);
-        notify(`Order ${json.data.orderNumber} paid via VeggieFlick Wallet!`);
         router.push(`/orders/${json.data.orderId}?placed=1`);
         return;
       }
@@ -580,7 +569,6 @@ export default function CheckoutPage() {
     if (!isStoreOpen) return "Store Offline — Ordering Paused";
     if (busy) return "Processing Order…";
     if (paymentMode === "cod") return `Place Order (Cash on Delivery) • ${formatINR(payableAmount)}`;
-    if (paymentMode === "wallet") return `Pay ${formatINR(payableAmount)} from Wallet`;
     if (razorpaySubMethod === "upi") {
       if (selectedUpiApp === "gpay") return `Pay ${formatINR(payableAmount)} via Google Pay (Razorpay)`;
       if (selectedUpiApp === "phonepe") return `Pay ${formatINR(payableAmount)} via PhonePe (Razorpay)`;
@@ -898,8 +886,8 @@ export default function CheckoutPage() {
               </p>
             </div>
 
-            {/* Primary Payment Mode Selection (Razorpay Gateway, Wallet, COD) */}
-            <div className="grid gap-3 sm:grid-cols-3 mb-5">
+            {/* Primary Payment Mode Selection (Razorpay Gateway & Cash on Delivery) */}
+            <div className="grid gap-3 sm:grid-cols-2 mb-5">
               {/* Option 1: Razorpay Gateway */}
               <div
                 onClick={() => { setPaymentMode("razorpay"); setError(null); }}
@@ -912,7 +900,7 @@ export default function CheckoutPage() {
                 <div className="flex items-center justify-between">
                   <span className="font-extrabold text-sm text-slate-900 flex items-center gap-1.5">
                     <CreditCard className="h-4 w-4 text-emerald-700" />
-                    <span>Razorpay Gateway</span>
+                    <span>Razorpay</span>
                   </span>
                   <input
                     type="radio"
@@ -923,7 +911,7 @@ export default function CheckoutPage() {
                   />
                 </div>
                 <p className="text-[11px] text-slate-600 mt-1.5 leading-relaxed">
-                  UPI (GPay, PhonePe, Paytm, QR), Cards & Net Banking via Razorpay.
+                  UPI (GPay, PhonePe, Paytm), Cards &amp; Net Banking via Razorpay.
                 </p>
                 <div className="mt-2.5 flex items-center gap-1">
                   <span className="rounded bg-emerald-100 px-2 py-0.5 text-[10px] font-bold text-emerald-800">
@@ -932,39 +920,7 @@ export default function CheckoutPage() {
                 </div>
               </div>
 
-              {/* Option 2: VeggieFlick Wallet */}
-              <div
-                onClick={() => { setPaymentMode("wallet"); setError(null); }}
-                className={`cursor-pointer rounded-2xl border-2 p-4 transition-all ${
-                  paymentMode === "wallet"
-                    ? "border-emerald-600 bg-emerald-50/60 ring-2 ring-emerald-500/20 shadow-xs"
-                    : "border-slate-200 bg-white hover:border-slate-300"
-                }`}
-              >
-                <div className="flex items-center justify-between">
-                  <span className="font-extrabold text-sm text-slate-900 flex items-center gap-1.5">
-                    <Wallet className="h-4 w-4 text-emerald-700" />
-                    <span>VeggieFlick Wallet</span>
-                  </span>
-                  <input
-                    type="radio"
-                    name="paymentMode"
-                    className="h-4 w-4 accent-emerald-600"
-                    checked={paymentMode === "wallet"}
-                    onChange={() => { setPaymentMode("wallet"); setError(null); }}
-                  />
-                </div>
-                <p className="text-[11px] text-slate-600 mt-1.5 leading-relaxed">
-                  Available balance: <strong>{formatINR(user?.walletBalance ?? 0, true)}</strong>
-                </p>
-                <div className="mt-2.5 flex items-center gap-1">
-                  <span className="rounded bg-emerald-100 px-2 py-0.5 text-[10px] font-bold text-emerald-800">
-                    Instant Pay
-                  </span>
-                </div>
-              </div>
-
-              {/* Option 3: Cash on Delivery (COD) */}
+              {/* Option 2: Cash on Delivery (COD) */}
               <div
                 onClick={() => { setPaymentMode("cod"); setError(null); }}
                 className={`cursor-pointer rounded-2xl border-2 p-4 transition-all ${
@@ -996,23 +952,6 @@ export default function CheckoutPage() {
                 </div>
               </div>
             </div>
-
-            {/* Wallet Content Panel */}
-            {paymentMode === "wallet" && (
-              <div className="rounded-2xl border-2 border-emerald-200 bg-emerald-50/40 p-5 text-center mb-5">
-                <Wallet className="h-8 w-8 text-emerald-700 mx-auto mb-2" />
-                <h4 className="font-extrabold text-sm text-slate-900">Pay with VeggieFlick Wallet</h4>
-                <p className="text-xs text-slate-600 mt-1 max-w-md mx-auto">
-                  Current Balance: <strong>{formatINR(user?.walletBalance ?? 0, true)}</strong> · Order Payable:{" "}
-                  <strong>{formatINR(payableAmount, true)}</strong>
-                </p>
-                {Number(user?.walletBalance ?? 0) < payableAmount && (
-                  <p className="mt-2 text-xs font-bold text-rose-700">
-                    Insufficient wallet balance. Please choose Razorpay Gateway or Cash on Delivery.
-                  </p>
-                )}
-              </div>
-            )}
 
             {/* COD Content Panel */}
             {paymentMode === "cod" && (
@@ -1049,7 +988,7 @@ export default function CheckoutPage() {
                     }`}
                   >
                     <Smartphone className="h-4 w-4" />
-                    <span>UPI & QR (Razorpay)</span>
+                    <span>UPI (GPay, PhonePe, Paytm)</span>
                   </button>
 
                   <button
@@ -1083,7 +1022,7 @@ export default function CheckoutPage() {
                 {razorpaySubMethod === "upi" && (
                   <div className="space-y-4">
                     <p className="text-xs text-slate-600 font-medium">
-                      Choose your preferred UPI app — clicking Pay opens Razorpay&apos;s verified UPI & QR checkout:
+                      Choose your preferred UPI app — clicking Pay opens Razorpay&apos;s verified UPI checkout:
                     </p>
 
                     <div className="grid gap-2.5 sm:grid-cols-2">
@@ -1176,8 +1115,8 @@ export default function CheckoutPage() {
                             <BhimUpiIcon className="h-6 w-14" />
                           </div>
                           <div>
-                            <span className="font-extrabold text-sm text-slate-900 block">BHIM / Razorpay QR</span>
-                            <span className="text-[11px] text-slate-500 block">Any UPI ID or Scan QR</span>
+                            <span className="font-extrabold text-sm text-slate-900 block">BHIM / Other UPI</span>
+                            <span className="text-[11px] text-slate-500 block">Pay using any UPI ID</span>
                           </div>
                         </div>
                         {selectedUpiApp === "any" && (

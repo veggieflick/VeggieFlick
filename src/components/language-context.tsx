@@ -23,7 +23,7 @@ const DICTIONARIES: Record<Language, Dictionary> = {
     "nav.admin": "Staff Portal",
 
     // Banner & Hero
-    "hero.free_delivery_banner": "Per-order delivery ₹30–₹100 by distance across Chennai!",
+    "hero.free_delivery_banner": "Per-order delivery across our 25 km Chennai radius!",
     "hero.cta_shop": "Shop today's harvest",
     "hero.cta_fresh": "Fresh today collection",
     "hero.fresh_badge": "Harvested at 4 AM · Chennai only",
@@ -59,7 +59,7 @@ const DICTIONARIES: Record<Language, Dictionary> = {
     "cart.subtotal": "Subtotal",
     "cart.delivery_fee": "Delivery Charge",
     "cart.grand_total": "Grand Total",
-    "cart.free_delivery_needed": "Per-order delivery ₹30–₹100 by distance",
+    "cart.free_delivery_needed": "Transparent per-order delivery across Chennai",
 
     // General UI
     "ui.language": "Language",

@@ -2,13 +2,18 @@ import { inArray } from "drizzle-orm";
 import { db } from "@/db";
 import { appSettings } from "@/db/schema";
 import { handle, ok } from "@/lib/api";
+import { formatDeliveryChargeBanner } from "@/lib/delivery-slabs";
+import { getDeliveryChargeConfig } from "@/lib/services/delivery";
 
 export const dynamic = "force-dynamic";
 
 export async function GET() {
   return handle(async () => {
+    const deliveryConfig = await getDeliveryChargeConfig();
+    const deliveryBanner = formatDeliveryChargeBanner(deliveryConfig);
+
     let isStoreOpen = true;
-    let announcementText = "Per-Order Delivery: ₹30 – ₹100 by distance across Chennai.";
+    let announcementText = deliveryBanner;
     let announcementActive = true;
     let banners: unknown[] = [];
 
@@ -28,7 +33,7 @@ export async function GET() {
       const annRaw = map.get("store_announcement");
       if (annRaw) {
         const parsed = JSON.parse(annRaw) as { text?: string; active?: boolean };
-        if (typeof parsed.text === "string") announcementText = parsed.text;
+        if (typeof parsed.text === "string" && parsed.text.trim()) announcementText = parsed.text;
         if (typeof parsed.active === "boolean") announcementActive = parsed.active;
       }
 
@@ -45,6 +50,8 @@ export async function GET() {
       isStoreOpen,
       announcementText,
       announcementActive,
+      deliveryBanner,
+      deliveryConfig,
       banners,
     });
   });

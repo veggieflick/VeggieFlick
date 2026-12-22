@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { Heart, Leaf, Minus, Plus, ShieldCheck, Truck } from "lucide-react";
 import { useApp } from "@/components/providers";
+import { useStoreStatus } from "@/components/store-status-context";
 import { formatINR } from "@/lib/utils";
 import { Badge } from "@/components/ui/primitives";
 import { DynamicIcon } from "@/lib/icons";
@@ -37,6 +38,7 @@ export function ProductPurchasePanel({
 }) {
   const router = useRouter();
   const { addItem, user, notify } = useApp();
+  const { deliveryBanner } = useStoreStatus();
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const selected =
     (selectedId ? variants.find((v) => v.id === selectedId) : undefined) ??
@@ -276,7 +278,7 @@ export function ProductPurchasePanel({
 
         <ul className="mt-5 grid gap-2 text-[12px] text-muted">
           <li className="flex items-center gap-2 font-semibold text-amber-900">
-            <Truck size={14} className="text-amber-700" /> Per-order delivery charge applies (₹30–₹100 by distance · No free delivery)
+            <Truck size={14} className="text-amber-700" /> {deliveryBanner}
           </li>
           <li className="flex items-center gap-2 font-semibold text-emerald-900">
             <ShieldCheck size={14} className="text-emerald-700" /> Freshness guaranteed · Ozonated triple water washed

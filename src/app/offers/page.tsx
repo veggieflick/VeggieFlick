@@ -24,8 +24,8 @@ const PERKS = [
   },
   {
     icon: Bike,
-    title: "Distance-Based Delivery",
-    desc: "Fair per-order delivery charges (₹30 to ₹100) across a 25 km radius around KK Nagar.",
+    title: "Transparent Delivery Pricing",
+    desc: "Consistent per-order delivery fee across our 25 km Chennai radius (configured live from KK Nagar Hub).",
   },
   {
     icon: Gift,

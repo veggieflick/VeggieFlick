@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { Bike, Clock, Leaf, Mail, MapPin, Phone, ShieldCheck, Sparkles } from "lucide-react";
 import { NewsletterForm } from "@/components/newsletter-form";
+import { LiveDeliveryBannerText } from "@/components/delivery-banner-text";
 
 const SHOP_LINKS = [
   { label: "Chopped Vegetables", href: "/shop?category=chopped-vegetables" },
@@ -104,7 +105,7 @@ export function SiteFooter() {
           </ul>
         </nav>
 
-        {/* QR Code Pay & Rate Transparency Card */}
+        {/* Help & Secure Payments Card */}
         <div className="flex flex-col gap-4">
           <nav aria-label="Help">
             <h2 className="mb-4 text-[12px] font-bold tracking-widest text-emerald-800 uppercase">Help & Support</h2>
@@ -155,7 +156,7 @@ export function SiteFooter() {
             </div>
           </div>
           <span className="flex items-center gap-1.5 text-[11px] font-bold text-emerald-400">
-            <MapPin size={13} className="text-emerald-400 shrink-0" /> Per-Order Delivery Fee: ₹30 – ₹100 based on distance (No Free Delivery)
+            <MapPin size={13} className="text-emerald-400 shrink-0" /> <LiveDeliveryBannerText />
           </span>
         </div>
       </div>

@@ -52,7 +52,7 @@ export function SiteHeader() {
   const router = useRouter();
   const pathname = usePathname();
   const { cart, user, logout, setDrawerOpen } = useApp();
-  const { isStoreOpen, announcementText, announcementActive } = useStoreStatus();
+  const { isStoreOpen, announcementText, announcementActive, deliveryBanner } = useStoreStatus();
   const { lang, setLang, t } = useLanguage();
 
   const [categories, setCategories] = useState<Category[]>([]);
@@ -141,7 +141,7 @@ export function SiteHeader() {
               <span>
                 {announcementActive && announcementText
                   ? announcementText
-                  : "Per-Order Delivery: ₹30 – ₹100 by distance (No Free Delivery)"}
+                  : deliveryBanner}
               </span>
             </div>
           </div>

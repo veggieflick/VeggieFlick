@@ -16,7 +16,7 @@ const FAQ = [
   },
   {
     q: "What are the delivery slots and charges?",
-    a: "Delivery slots run daily from 6 AM to 8 PM. Per-order delivery is ₹30 up to 5 km, ₹50 up to 10 km, ₹70 up to 15 km and ₹100 up to 25 km (no automatic free delivery).",
+    a: "Delivery slots run daily from 6 AM to 8 PM across our 25 km Chennai delivery radius. Per-order delivery charge is shown upfront in your basket and checkout (currently ₹60 flat, or distance-based when configured in Admin).",
   },
   {
     q: "How fresh is the produce, really?",

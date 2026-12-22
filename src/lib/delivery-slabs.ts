@@ -3,8 +3,8 @@ import { round2 } from "@/lib/utils";
 /** Per-order delivery charge applies (no free delivery threshold). */
 export const FREE_DELIVERY_MIN_ORDER = 0;
 
-/** Default delivery charge (₹50) when KM pricing is disabled or no rule matches. */
-export const DEFAULT_DELIVERY_CHARGE = 50;
+/** Default minimum delivery charge (₹60) when KM pricing is disabled or no rule matches. */
+export const DEFAULT_DELIVERY_CHARGE = 60;
 
 export type DistanceChargeRule = {
   id: string;
@@ -38,18 +38,18 @@ export const DEFAULT_DELIVERY_CONFIG: DeliveryChargeConfig = {
 };
 
 export const SAMPLE_DISTANCE_RULES: DistanceChargeRule[] = [
-  { id: "rule-0-2", minKm: 0, maxKm: 2, charge: 50 },
-  { id: "rule-2-5", minKm: 2, maxKm: 5, charge: 60 },
-  { id: "rule-5-8", minKm: 5, maxKm: 8, charge: 80 },
-  { id: "rule-8-10", minKm: 8, maxKm: 10, charge: 100 },
+  { id: "rule-0-5", minKm: 0, maxKm: 5, charge: 60 },
+  { id: "rule-5-10", minKm: 5, maxKm: 10, charge: 70 },
+  { id: "rule-10-15", minKm: 10, maxKm: 15, charge: 85 },
+  { id: "rule-15-25", minKm: 15, maxKm: 25, charge: 100 },
 ];
 
 /** Legacy slab reference retained for backward compatibility. */
 export const CHARGE_SLABS = [
-  { upto: 5, charge: 50 },
-  { upto: 10, charge: 50 },
-  { upto: 15, charge: 50 },
-  { upto: 25, charge: 50 },
+  { upto: 5, charge: 60 },
+  { upto: 10, charge: 60 },
+  { upto: 15, charge: 60 },
+  { upto: 25, charge: 60 },
 ];
 
 export function validateAndSortDistanceRules(
@@ -112,9 +112,16 @@ export function normalizeDeliveryConfig(
     src.defaultDeliveryCharge !== null &&
     Number.isFinite(Number(src.defaultDeliveryCharge));
 
+  const fallbackStandard =
+    src.standardDeliveryFee !== undefined &&
+    src.standardDeliveryFee !== null &&
+    Number.isFinite(Number(src.standardDeliveryFee))
+      ? Math.max(0, round2(Number(src.standardDeliveryFee)))
+      : DEFAULT_DELIVERY_CHARGE;
+
   const defaultDeliveryCharge = hasExplicitDefault
     ? Math.max(0, round2(Number(src.defaultDeliveryCharge)))
-    : DEFAULT_DELIVERY_CHARGE;
+    : fallbackStandard;
 
   const coverageRadius =
     src.coverageRadius !== undefined && Number.isFinite(Number(src.coverageRadius))
@@ -139,7 +146,6 @@ export function normalizeDeliveryConfig(
     if (validated.valid) {
       distanceRules = validated.rules;
     } else {
-      // Preserve non-overlapping valid subset in order if stored payload had partial entries
       const candidate: DistanceChargeRule[] = [];
       for (const item of src.distanceRules as DistanceChargeRule[]) {
         const test = validateAndSortDistanceRules([...candidate, item]);
@@ -195,6 +201,23 @@ export function deliveryChargeForDistance(
   return matched ? round2(matched.charge) : fallbackCharge;
 }
 
+export function formatDeliveryChargeBanner(
+  deliveryConfig?: Partial<DeliveryChargeConfig> | null,
+): string {
+  const cfg = normalizeDeliveryConfig(deliveryConfig);
+  if (!cfg.isKmBasedPricingEnabled || cfg.distanceRules.length === 0) {
+    return `Per-Order Delivery: ₹${cfg.defaultDeliveryCharge} flat within ${cfg.coverageRadius} km (No Free Delivery)`;
+  }
+
+  const allCharges = cfg.distanceRules.map((r) => round2(r.charge));
+  const minCharge = Math.min(...allCharges);
+  const maxCharge = Math.max(...allCharges);
+  if (minCharge === maxCharge) {
+    return `Per-Order Delivery: ₹${minCharge} within ${cfg.coverageRadius} km (No Free Delivery)`;
+  }
+  return `Per-Order Delivery: ₹${minCharge} – ₹${maxCharge} by distance within ${cfg.coverageRadius} km`;
+}
+
 export function calculateDeliveryAndPayable(params: {
   subtotal: number;
   discount?: number;
@@ -208,7 +231,6 @@ export function calculateDeliveryAndPayable(params: {
   const discount = round2(params.discount || 0);
   const taxAmount = round2(params.taxAmount || 0);
 
-  // If basket is empty
   if (subtotal <= 0) {
     return {
       deliveryCharge: 0,
@@ -226,7 +248,6 @@ export function calculateDeliveryAndPayable(params: {
         ? round2(cfg.rainSurgeFee)
         : 0;
 
-  // Only explicit free-delivery coupon waives delivery fee; otherwise admin-configured delivery charge applies
   const isFreeDelivery = Boolean(params.isFreeDeliveryCoupon);
   const baseDelivery = deliveryChargeForDistance(params.distanceKm, cfg);
   const deliveryCharge = isFreeDelivery ? 0 : round2(baseDelivery + surgeExtra);

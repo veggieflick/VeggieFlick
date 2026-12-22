@@ -21,6 +21,7 @@ import {
   Zap,
 } from "lucide-react";
 import { BACK_OFFICE_ROLES, getSession } from "@/lib/auth";
+import { AdminDeliveryCard } from "@/components/admin-delivery-card";
 import {
   getCatalogOverview,
   getCustomerSegments,
@@ -30,6 +31,7 @@ import {
   getRevenueTrend,
   getTopProducts,
 } from "@/lib/services/analytics";
+import { getDeliveryChargeConfig } from "@/lib/services/delivery";
 import { formatDateTimeIST, formatINR } from "@/lib/utils";
 import { StatusPill } from "@/components/ui/primitives";
 
@@ -39,7 +41,7 @@ export default async function AdminDashboardPage() {
   const session = await getSession();
   if (!session || !BACK_OFFICE_ROLES.includes(session.role)) redirect("/admin/login");
 
-  const [stats, trend, topProducts, alerts, recentOrders, segments, catalogOverview] = await Promise.all([
+  const [stats, trend, topProducts, alerts, recentOrders, segments, catalogOverview, deliveryConfig] = await Promise.all([
     getDashboardStats(),
     getRevenueTrend(7),
     getTopProducts(6),
@@ -47,6 +49,7 @@ export default async function AdminDashboardPage() {
     getRecentOrders(6),
     getCustomerSegments(),
     getCatalogOverview(6),
+    getDeliveryChargeConfig(),
   ]);
 
   const cards = [
@@ -104,6 +107,9 @@ export default async function AdminDashboardPage() {
           </div>
         ))}
       </section>
+
+      {/* Delivery Charge & Radius Quick Control */}
+      <AdminDeliveryCard initialConfig={deliveryConfig} />
 
       {/* Weekly Revenue Trend & Top Products */}
       <div className="grid gap-6 xl:grid-cols-3">
