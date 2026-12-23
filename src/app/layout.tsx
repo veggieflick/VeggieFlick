@@ -8,6 +8,7 @@ import { CartDrawer } from "@/components/cart-drawer";
 import { FloatingActions, HideOnAdmin, MobileBottomNav } from "@/components/mobile-nav";
 import { OrderStatusToast } from "@/components/order-status-toast";
 import { AntiInspect } from "@/components/security/anti-inspect";
+import { GtmNoscript, GtmScript } from "@/components/analytics/gtm-script";
 
 const rawSiteUrl = process.env.NEXT_PUBLIC_SITE_URL?.trim();
 const siteUrl = rawSiteUrl && rawSiteUrl.length > 0 ? rawSiteUrl : "https://www.veggieflick.com";
@@ -101,6 +102,8 @@ export default function RootLayout({ children }: { children: ReactNode }) {
         />
       </head>
       <body className="relative min-h-screen bg-white font-sans text-ink antialiased selection:bg-emerald-100 selection:text-emerald-950">
+        <GtmNoscript />
+        <GtmScript />
         {/* Ambient Brand Theme Glows (Left Green / Right Orange overlay at 30% opacity) */}
         <div className="pointer-events-none fixed inset-0 z-0 overflow-hidden opacity-60" aria-hidden="true">
           {/* Left Side Green Theme Glow */}
