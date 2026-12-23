@@ -91,9 +91,9 @@ export default function AboutPage() {
         <h2 className="text-2xl font-bold md:text-3xl">Our quality promise</h2>
         <div className="mt-6 grid gap-4 md:grid-cols-3">
           {[
-            { Icon: ShieldCheck, title: "Same-day refund", body: "Not happy with an item? Report it on delivery day and the amount lands in your wallet instantly — no pickup required for produce." },
+            { Icon: ShieldCheck, title: "Clear refund policy", body: "Full refund for cancellations before the 9 PM previous-day cut-off. Quality issues? Share a photo within 2 hours of delivery; approved refunds return to your original payment method in 5–7 working days." },
             { Icon: Leaf, title: "No carbide ripening", body: "Fruits are ripened naturally in hay or ethylene-free chambers. We reject carbide-ripened stock at the gate." },
-            { Icon: BadgeCheck, title: "Licensed & compliant", body: "FSSAI licensed, GST registered, PCI-DSS compliant payments through Razorpay and consent-based data handling." },
+            { Icon: BadgeCheck, title: "FSSAI Registered", body: "FSSAI Registration No.: 22426545000536. Payments are processed via Razorpay with consent-based data handling." },
           ].map(({ Icon, title, body }) => (
             <div key={title} className="card p-6">
               <Icon className="h-6 w-6 text-brand-600" aria-hidden />

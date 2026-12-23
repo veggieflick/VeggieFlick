@@ -12,23 +12,23 @@ export const metadata: Metadata = {
 const FAQ = [
   {
     q: "Which areas of Chennai do you deliver to?",
-    a: "We deliver anywhere within a 25 km radius of our Koyambedu hub — including Anna Nagar, T. Nagar, Adyar, Velachery, Porur, Ambattur, OMR up to Sholinganallur and Tambaram. Enter your pincode on any product page to confirm.",
+    a: "We deliver within a 25 km radius of our K.K. Nagar hub (No.1128, New No.51, 75th Street, 12th Sector, K.K. Nagar, Chennai - 600078). Enter your pincode on any product page to check serviceability.",
   },
   {
-    q: "What are the delivery slots and charges?",
-    a: "Delivery slots run daily from 6 AM to 8 PM across our 25 km Chennai delivery radius. Per-order delivery charge is shown upfront in your basket and checkout (currently ₹60 flat, or distance-based when configured in Admin).",
+    q: "What is the order cut-off time and delivery slot?",
+    a: "Place your order by 9:00 PM on the previous day for next-day morning delivery between 6:00 AM and 8:00 AM. Per-order delivery charge is shown upfront in your basket and checkout.",
   },
   {
     q: "How fresh is the produce, really?",
-    a: "Every crate carries a harvest timestamp. Nothing older than 24 hours at our hub is shipped. Leafy greens are packed the same morning they are cut.",
+    a: "Freshly cut vegetables are cleaned, chopped and packed specifically for next-morning delivery.",
   },
   {
     q: "What payment methods do you accept?",
-    a: "UPI, credit and debit cards, net banking and wallet — all processed through Razorpay's PCI-DSS compliant gateway. Cash on delivery is available across the service area.",
+    a: "UPI, credit and debit cards, net banking and wallet — processed through Razorpay. Cash on delivery is available across our 25 km service area.",
   },
   {
     q: "How do cancellations and refunds work?",
-    a: "You can cancel any order until it is marked out for delivery. Prepaid amounts are credited to your VeggieFlick wallet instantly and can be used on your next order.",
+    a: "Orders can be cancelled for a full refund before the 9:00 PM previous-day cut-off. For quality complaints, send a photo within 2 hours of delivery via WhatsApp (+91 98405 32826) or email (veggieflick@gmail.com). Approved refunds are returned to the original payment method within 5 to 7 working days.",
   },
   {
     q: "How do coupons and loyalty points work?",
@@ -105,17 +105,17 @@ export default function HelpPage() {
               </li>
               <li className="flex items-start gap-3">
                 <Mail className="mt-0.5 h-4 w-4 text-brand-600" aria-hidden />
-                <span className="font-semibold">hello@veggieflick.in</span>
+                <span className="font-semibold">veggieflick@gmail.com</span>
               </li>
               <li className="flex items-start gap-3">
                 <MapPin className="mt-0.5 h-4 w-4 text-brand-600" aria-hidden />
                 <span className="text-muted">
-                  VeggieFlick Hub, Koyambedu Market Complex, Chennai 600026
+                  VeggieFlick, No.1128, New No.51, 75th Street, 12th Sector, K.K. Nagar, Chennai - 600078
                 </span>
               </li>
               <li className="flex items-start gap-3">
                 <Clock4 className="mt-0.5 h-4 w-4 text-brand-600" aria-hidden />
-                <span className="text-muted">Delivery slots: 6 AM – 8 PM daily</span>
+                <span className="text-muted">Order by 9:00 PM · Delivery 6:00 AM – 8:00 AM</span>
               </li>
             </ul>
           </div>

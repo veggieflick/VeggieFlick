@@ -25,11 +25,11 @@ const HELP_LINKS = [
   { label: "Contact Us", href: "/contact" },
   { label: "Help & FAQ Centre", href: "/help" },
   { label: "Track Your Order", href: "/orders" },
+  { label: "Delivery Policy", href: "/legal/delivery" },
+  { label: "Refund & Cancellation", href: "/legal/refund" },
   { label: "Privacy Policy", href: "/legal/privacy" },
   { label: "Terms & Conditions", href: "/legal/terms" },
 ];
-
-const PARTNERS = ["Uber Direct", "Swiggy", "Zomato", "Instamart", "Blinkit", "BigBasket", "Zepto", "Porter"];
 
 export function SiteFooter() {
   return (
@@ -41,23 +41,23 @@ export function SiteFooter() {
             <img src="/logo.png" alt="VeggieFlick - Easy Cook" className="h-14 w-auto object-contain" />
           </Link>
           <p className="mt-3 max-w-sm text-[13px] leading-relaxed text-muted">
-            Fresh cut vegetables & fruits delivered fast across K K Nagar and nearby 10 km radius.
-            Washed in ozonated water, chopped as per market rates with zero preservative policy.
+            Freshly cut vegetables delivered across Chennai within a 25 km radius of K.K. Nagar.
+            Order by 9 PM previous day for next-day 6 AM – 8 AM morning delivery.
           </p>
           <div className="mt-5 grid gap-2 text-[13px] text-muted">
             <p className="flex items-start gap-2">
               <MapPin size={16} strokeWidth={1.6} className="text-emerald-700 shrink-0 mt-0.5" />
-              <span><strong>Hub Address:</strong> No. 50, 51st Street, 9th Sector, K K Nagar, Chennai - 600078</span>
+              <span><strong>Address:</strong> No.1128, New No.51, 75th Street, 12th Sector, K.K. Nagar, Chennai - 600078</span>
             </p>
             <p className="flex items-center gap-2">
               <Phone size={14} strokeWidth={1.6} className="text-emerald-700 shrink-0" /> +91 98405 32826
             </p>
             <p className="flex items-center gap-2">
-              <Mail size={14} strokeWidth={1.6} className="text-emerald-700 shrink-0" /> hello@veggieflick.in
+              <Mail size={14} strokeWidth={1.6} className="text-emerald-700 shrink-0" /> veggieflick@gmail.com
             </p>
             <p className="flex items-center gap-2 text-emerald-800 font-bold">
               <Clock size={14} className="text-emerald-700 shrink-0" />
-              <span><strong>Operational Hours:</strong> 6:00 AM – 9:00 PM Daily</span>
+              <span><strong>Order Cut-Off:</strong> 9:00 PM · <strong>Delivery:</strong> 6:00 AM – 8:00 AM</span>
             </p>
           </div>
 
@@ -142,19 +142,11 @@ export function SiteFooter() {
         </div>
       </div>
 
-      {/* Delivery Partners Strip */}
       <div className="border-t border-line bg-slate-900 py-3 text-white">
         <div className="container-page flex flex-wrap items-center justify-between gap-4 text-xs">
-          <div className="flex items-center gap-2">
-            <span className="font-bold text-amber-400">Delivery Partners:</span>
-            <div className="flex flex-wrap items-center gap-1.5">
-              {PARTNERS.map((p) => (
-                <span key={p} className="rounded-lg bg-white/10 px-2 py-0.5 text-[11px] font-extrabold text-slate-200">
-                  {p}
-                </span>
-              ))}
-            </div>
-          </div>
+          <span className="text-[11px] font-bold text-slate-200">
+            Order by 9:00 PM previous day · Morning delivery 6:00 AM – 8:00 AM
+          </span>
           <span className="flex items-center gap-1.5 text-[11px] font-bold text-emerald-400">
             <MapPin size={13} className="text-emerald-400 shrink-0" /> <LiveDeliveryBannerText />
           </span>
@@ -170,15 +162,15 @@ export function SiteFooter() {
             <ShieldCheck size={13} strokeWidth={1.6} className="text-emerald-700" /> Transparent Market Rate Produce
           </span>
           <span className="flex items-center gap-1.5">
-            <Leaf size={13} strokeWidth={1.6} className="text-emerald-700" /> FSSAI Licensed · 100% Hygienic Seal
+            <Leaf size={13} strokeWidth={1.6} className="text-emerald-700" /> FSSAI Reg. No.: 22426545000536
           </span>
         </div>
       </div>
 
       <div className="border-t border-line">
         <div className="container-page flex flex-col items-center justify-between gap-2 py-4 text-[11px] text-muted md:flex-row">
-          <p>© {new Date().getFullYear()} VeggieFlick KK Nagar Retail Pvt Ltd. All rights reserved.</p>
-          <p>Address: 50, 51st St, 9th Sector, K K Nagar, Ch 600078 · GSTIN 33AABCV1234F1Z5</p>
+          <p>© {new Date().getFullYear()} VeggieFlick. All rights reserved.</p>
+          <p>No.1128, New No.51, 75th Street, 12th Sector, K.K. Nagar, Chennai - 600078 · FSSAI: 22426545000536</p>
         </div>
       </div>
     </footer>

@@ -244,7 +244,7 @@ function AccountContent() {
                   href={`https://wa.me/?text=${encodeURIComponent(
                     `Hey! Get ₹100 off your first farm fresh vegetable order on VeggieFlick Chennai using my code: ${
                       user.referralCode ?? "VEGGIE100"
-                    }\nShop here: https://veggieflick.in`
+                    }\nShop here: https://www.veggieflick.com`
                   )}`}
                   target="_blank"
                   rel="noopener noreferrer"

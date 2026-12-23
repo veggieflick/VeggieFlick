@@ -9,7 +9,7 @@ type Params = Promise<{ slug: string }>;
 const DOCUMENTS: Record<string, { title: string; updated: string; sections: { heading: string; body: string }[] }> = {
   privacy: {
     title: "Privacy Policy",
-    updated: "1 January 2026",
+    updated: "23 December 2026",
     sections: [
       {
         heading: "Information we collect",
@@ -17,7 +17,7 @@ const DOCUMENTS: Record<string, { title: string; updated: string; sections: { he
       },
       {
         heading: "How we use your data",
-        body: "Your data is used to deliver orders, process refunds, send transactional updates over SMS, email and WhatsApp, prevent fraud and improve recommendations. We do not sell personal data to third parties.",
+        body: "Your data is used to deliver orders, process refunds, send transactional updates over SMS, email and WhatsApp, prevent fraud and improve our service. We do not sell personal data to third parties.",
       },
       {
         heading: "Consent and communication preferences",
@@ -25,21 +25,25 @@ const DOCUMENTS: Record<string, { title: string; updated: string; sections: { he
       },
       {
         heading: "Data retention and security",
-        body: "Order records are retained for eight years to meet GST and audit obligations. Access is role-restricted, all traffic is encrypted in transit, and every back-office action is written to an immutable audit log.",
+        body: "Order records are retained as required for accounting and audit purposes. Access is role-restricted, all traffic is encrypted in transit, and every back-office action is written to an audit log.",
       },
       {
-        heading: "Your rights",
-        body: "You can request a copy of your data, correct inaccuracies or ask for deletion of non-statutory records by writing to privacy@veggieflick.in. We respond within 30 days.",
+        heading: "Contact & your rights",
+        body: "You can request a copy of your data, correct inaccuracies or ask for deletion of non-statutory records by writing to veggieflick@gmail.com or calling +91 98405 32826. Business address: No.1128, New No.51, 75th Street, 12th Sector, K.K. Nagar, Chennai - 600078. FSSAI Registration No.: 22426545000536. We respond within 30 days.",
       },
     ],
   },
   terms: {
     title: "Terms & Conditions",
-    updated: "1 January 2026",
+    updated: "23 December 2026",
     sections: [
       {
-        heading: "Service area",
-        body: "VeggieFlick delivers within a 25 km radius of its Koyambedu hub in Chennai. Orders placed for addresses outside this radius will be declined at checkout or refunded in full.",
+        heading: "Business identity",
+        body: "This website (https://www.veggieflick.com) is operated by VeggieFlick, No.1128, New No.51, 75th Street, 12th Sector, K.K. Nagar, Chennai - 600078. FSSAI Registration No.: 22426545000536. Contact: +91 98405 32826 · veggieflick@gmail.com.",
+      },
+      {
+        heading: "Service area & delivery timings",
+        body: "VeggieFlick delivers within a 25 km radius of K.K. Nagar, Chennai. Orders placed before 9:00 PM on the previous day are delivered during the next-day morning slot from 6:00 AM to 8:00 AM.",
       },
       {
         heading: "Pricing and availability",
@@ -51,11 +55,63 @@ const DOCUMENTS: Record<string, { title: string; updated: string; sections: { he
       },
       {
         heading: "Cancellation and refunds",
-        body: "Orders can be cancelled until they are marked out for delivery. Prepaid amounts are refunded to your VeggieFlick wallet immediately, or to the source account within 5-7 business days on request.",
+        body: "Orders may be cancelled for a full refund before the 9:00 PM previous-day order cut-off. Quality complaints require a photo sent within 2 hours of delivery. Approved refunds are processed back to the original payment method within 5 to 7 working days. See /legal/refund for full details.",
       },
       {
         heading: "Liability",
         body: "Our liability for any order is limited to the value of that order. VeggieFlick is not liable for indirect losses arising from delivery delays caused by weather, civic disruptions or force majeure events.",
+      },
+    ],
+  },
+  refund: {
+    title: "Refund & Cancellation Policy",
+    updated: "23 December 2026",
+    sections: [
+      {
+        heading: "Order cancellation before cut-off",
+        body: "Because our fresh vegetables are washed, peeled and cut specifically for each morning's orders, cancellations are accepted before the 9:00 PM previous-day order cut-off. Eligible cancellations receive a full refund.",
+      },
+      {
+        heading: "After cut-off (9:00 PM previous day)",
+        body: "Once the 9:00 PM cut-off has passed and preparation has begun, orders cannot be cancelled.",
+      },
+      {
+        heading: "Quality complaints",
+        body: "If you receive damaged, spoiled or incorrect produce, please send a clear photo of the item(s) along with your order number to WhatsApp (+91 98405 32826) or email (veggieflick@gmail.com) within 2 hours of delivery.",
+      },
+      {
+        heading: "Refund method & timeline",
+        body: "All approved refunds are issued to the original payment method within 5 to 7 working days. For Cash on Delivery orders, our team will coordinate refund settlement directly with you.",
+      },
+      {
+        heading: "Support contact",
+        body: "VeggieFlick · No.1128, New No.51, 75th Street, 12th Sector, K.K. Nagar, Chennai - 600078 · Phone/WhatsApp: +91 98405 32826 · Email: veggieflick@gmail.com · FSSAI Registration No.: 22426545000536.",
+      },
+    ],
+  },
+  delivery: {
+    title: "Delivery Policy",
+    updated: "23 December 2026",
+    sections: [
+      {
+        heading: "Service area",
+        body: "VeggieFlick delivers freshly cut vegetables within a 25 km radius of our K.K. Nagar hub (No.1128, New No.51, 75th Street, 12th Sector, K.K. Nagar, Chennai - 600078).",
+      },
+      {
+        heading: "Order cut-off & morning delivery slot",
+        body: "Order cut-off time is 9:00 PM on the previous day. All confirmed orders are delivered fresh the next morning in our 6:00 AM to 8:00 AM delivery slot.",
+      },
+      {
+        heading: "Delivery charges",
+        body: "Per-order delivery charges (based on distance or flat hub charge as configured) are clearly displayed in your basket and checkout before payment. There are no hidden fees.",
+      },
+      {
+        heading: "Receiving your order",
+        body: "Please ensure someone is available at the delivery address during the 6:00 AM to 8:00 AM window. If you encounter any quality issue on receipt, please share a clear photo within 2 hours of delivery via WhatsApp (+91 98405 32826) or email (veggieflick@gmail.com).",
+      },
+      {
+        heading: "Delays & force majeure",
+        body: "While we strive to deliver every order between 6:00 AM and 8:00 AM, rare delays caused by heavy rain, traffic disruptions or civic events will be communicated promptly via WhatsApp or phone.",
       },
     ],
   },
@@ -71,7 +127,7 @@ export async function generateMetadata({ params }: { params: Params }): Promise<
   if (!doc) return { title: "Document not found" };
   return {
     title: doc.title,
-    description: `${doc.title} for VeggieFlick — Chennai fresh produce delivery.`,
+    description: `${doc.title} for VeggieFlick — freshly cut vegetable delivery in Chennai (25 km radius from K.K. Nagar).`,
     alternates: { canonical: `/legal/${slug}` },
   };
 }

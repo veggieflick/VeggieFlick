@@ -379,12 +379,6 @@ export default function OrderDetailPage() {
                   {Number(order.deliveryCharge) === 0 ? "FREE" : formatINR(order.deliveryCharge, true)}
                 </dd>
               </div>
-              {Number(order.taxAmount) > 0 && (
-                <div className="flex justify-between">
-                  <dt className="text-muted">GST</dt>
-                  <dd className="font-semibold">{formatINR(order.taxAmount, true)}</dd>
-                </div>
-              )}
               <div className="mt-1 flex justify-between border-t border-line pt-2 text-base">
                 <dt className="font-bold">Total paid</dt>
                 <dd className="font-bold">{formatINR(order.grandTotal, true)}</dd>

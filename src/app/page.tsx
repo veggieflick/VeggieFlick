@@ -97,7 +97,7 @@ export default async function HomePage() {
                 <p className="text-[10px] font-bold text-muted uppercase tracking-wider">
                   Next Available Slot
                 </p>
-                <p className="text-[12px] font-black text-ink">Today / Tomorrow · 06:00 – 08:00 AM</p>
+                <p className="text-[12px] font-black text-ink">Next Morning · 06:00 – 08:00 AM (Order by 9 PM)</p>
               </div>
             </div>
           </div>

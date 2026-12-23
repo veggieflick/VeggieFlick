@@ -242,7 +242,9 @@ export function ProductCard({ product, index = 0 }: { product: ProductCardData; 
 
         {/* Content */}
         <div className="flex flex-1 flex-col p-3.5">
-          <Rating value={cardData.rating} count={cardData.ratingCount} />
+          {cardData.ratingCount > 0 && (
+            <Rating value={cardData.rating} count={cardData.ratingCount} />
+          )}
 
           <Link href={`/product/${cardData.slug}`}>
             <h3 className="mt-1 line-clamp-2 text-[14px] font-bold leading-snug tracking-[-0.01em] text-ink transition-colors group-hover:text-emerald-800">

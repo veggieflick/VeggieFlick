@@ -6,7 +6,7 @@ import { blogs, categories, products, recipes } from "@/db/schema";
 export const dynamic = "force-dynamic";
 
 const rawBaseUrl = process.env.NEXT_PUBLIC_SITE_URL?.trim();
-const baseUrl = rawBaseUrl && rawBaseUrl.length > 0 ? rawBaseUrl : "https://veggieflick.in";
+const baseUrl = rawBaseUrl && rawBaseUrl.length > 0 ? rawBaseUrl : "https://www.veggieflick.com";
 
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   let productRows: { slug: string; updatedAt: Date }[] = [];
@@ -25,7 +25,21 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     console.warn("Sitemap DB fetch warning:", error);
   }
 
-  const staticRoutes = ["", "/shop", "/about", "/help", "/blog", "/recipes", "/legal/privacy", "/legal/terms"].map(
+  const staticRoutes = [
+    "",
+    "/shop",
+    "/about",
+    "/contact",
+    "/offers",
+    "/subscriptions",
+    "/help",
+    "/blog",
+    "/recipes",
+    "/legal/privacy",
+    "/legal/terms",
+    "/legal/refund",
+    "/legal/delivery",
+  ].map(
     (route) => ({
       url: `${baseUrl}${route}`,
       lastModified: new Date(),

@@ -451,7 +451,7 @@ export default function AdminDeliverySettingsPage() {
             </div>
           </div>
           <div className="mt-4 pt-3 border-t border-slate-100">
-            <span className="text-xs text-slate-500">Hub: 50, 51st St, 9th Sector, K.K. Nagar</span>
+            <span className="text-xs text-slate-500">Hub: No.1128, New No.51, 75th Street, 12th Sector, K.K. Nagar, Chennai - 600078</span>
           </div>
         </div>
       </div>
@@ -504,7 +504,7 @@ export default function AdminDeliverySettingsPage() {
                 disabled={saving}
                 className="rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-bold text-emerald-800 hover:bg-emerald-100 transition disabled:opacity-50"
               >
-                Load Sample Rules (0–10 KM)
+                Load Sample Rules (0–25 KM)
               </button>
             )}
           </div>

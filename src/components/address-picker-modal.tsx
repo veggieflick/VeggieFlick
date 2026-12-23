@@ -125,7 +125,7 @@ export function AddressPickerModal({ isOpen, onClose, onSelectAddress }: Address
           <div className="rounded-xl border border-sky-100 bg-sky-50/60 p-3 text-xs text-sky-900 flex items-center gap-2">
             <Navigation size={16} className="text-sky-600 shrink-0" />
             <span>
-              GPS Coordinates: <strong>{selectedArea.lat.toFixed(4)}, {selectedArea.lng.toFixed(4)}</strong> · Within 25km Koyambedu Hub
+              GPS Coordinates: <strong>{selectedArea.lat.toFixed(4)}, {selectedArea.lng.toFixed(4)}</strong> · Within 25 km K.K. Nagar Hub
             </span>
           </div>
 

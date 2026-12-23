@@ -94,12 +94,7 @@ const INITIAL_STAFF: StaffMember[] = [
 ];
 
 const INITIAL_PARTNERS: DeliveryPartner[] = [
-  { id: "p1", name: "Swiggy Food", logoText: "Swiggy", isEnabled: true, commissionPct: 18 },
-  { id: "p2", name: "Zomato", logoText: "Zomato", isEnabled: true, commissionPct: 18 },
-  { id: "p3", name: "Swiggy Instamart", logoText: "Instamart", isEnabled: true, commissionPct: 15 },
-  { id: "p4", name: "Blinkit", logoText: "Blinkit", isEnabled: true, commissionPct: 15 },
-  { id: "p5", name: "BigBasket", logoText: "BigBasket", isEnabled: true, commissionPct: 12 },
-  { id: "p6", name: "Zepto", logoText: "Zepto", isEnabled: true, commissionPct: 15 },
+  { id: "p1", name: "VeggieFlick Direct Hub Delivery", logoText: "Direct", isEnabled: true, commissionPct: 0 },
 ];
 
 const INITIAL_REVIEWS: PendingReview[] = [
@@ -149,12 +144,11 @@ export default function AdminStoreSettingsPage() {
   >("general");
 
   // Store Legal & Business Information State
-  const [storeName, setStoreName] = useState("VeggieFlick Fresh Cut Veggies & Foods");
-  const [fssaiNo, setFssaiNo] = useState("12423000001234");
-  const [gstin, setGstin] = useState("33AAAAA0000A1Z5");
+  const [storeName, setStoreName] = useState("VeggieFlick");
+  const [fssaiNo, setFssaiNo] = useState("22426545000536");
   const [supportPhone, setSupportPhone] = useState("+91 98405 32826");
-  const [supportEmail, setSupportEmail] = useState("support@veggieflick.in");
-  const [hubAddress, setHubAddress] = useState("50, 51st Street, 9th Sector, K.K. Nagar, Chennai - 600078");
+  const [supportEmail, setSupportEmail] = useState("veggieflick@gmail.com");
+  const [hubAddress, setHubAddress] = useState("No.1128, New No.51, 75th Street, 12th Sector, K.K. Nagar, Chennai - 600078");
 
   // Fee Matrix State
   const [cuttingFee, setCuttingFee] = useState(15);
@@ -473,7 +467,6 @@ export default function AdminStoreSettingsPage() {
           if (d.business_profile) {
             if (d.business_profile.storeName) setStoreName(d.business_profile.storeName);
             if (d.business_profile.fssaiNo) setFssaiNo(d.business_profile.fssaiNo);
-            if (d.business_profile.gstin) setGstin(d.business_profile.gstin);
             if (d.business_profile.supportPhone) setSupportPhone(d.business_profile.supportPhone);
             if (d.business_profile.supportEmail) setSupportEmail(d.business_profile.supportEmail);
             if (d.business_profile.hubAddress) setHubAddress(d.business_profile.hubAddress);
@@ -575,7 +568,6 @@ export default function AdminStoreSettingsPage() {
     await saveStoreKey("business_profile", {
       storeName,
       fssaiNo,
-      gstin,
       supportPhone,
       supportEmail,
       hubAddress,
@@ -629,7 +621,7 @@ export default function AdminStoreSettingsPage() {
               Store Status: {isStoreOpen ? "ONLINE (Accepting Orders)" : "OFFLINE (Orders Paused)"}
             </h2>
             <p className="text-xs opacity-80">
-              K.K. Nagar Hub 10 KM Radius · {isStoreOpen ? "Customers can checkout normally." : "Checkout displays maintenance notice."}
+              K.K. Nagar Hub 25 KM Radius · {isStoreOpen ? "Customers can checkout normally." : "Checkout displays maintenance notice."}
             </p>
           </div>
         </div>
@@ -647,7 +639,7 @@ export default function AdminStoreSettingsPage() {
         <div>
           <h1 className="text-2xl font-black text-slate-900 tracking-tight">K.K. Nagar Hub Settings</h1>
           <p className="text-xs text-slate-500 mt-0.5">
-            Manage 10 KM delivery fees, partner channels, WhatsApp business, and customer review moderation.
+            Manage 25 KM delivery fees, WhatsApp business, and customer review moderation.
           </p>
         </div>
         <button
@@ -727,18 +719,7 @@ export default function AdminStoreSettingsPage() {
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div>
-                  <label className="block font-bold text-slate-700 mb-1">GSTIN Number (TN)</label>
-                  <input
-                    type="text"
-                    value={gstin}
-                    onChange={(e) => setGstin(e.target.value)}
-                    className="w-full rounded-xl border border-slate-200 px-3 py-2 text-slate-900 font-mono font-bold focus:border-emerald-600 focus:outline-none"
-                    required
-                  />
-                </div>
-
+              <div className="grid grid-cols-1 gap-4">
                 <div>
                   <label className="block font-bold text-slate-700 mb-1">Support Helpline</label>
                   <div className="relative">
@@ -1578,7 +1559,7 @@ export default function AdminStoreSettingsPage() {
             </div>
 
             <div className="card p-4 border border-slate-200 bg-slate-50">
-              <label className="block font-extrabold text-slate-800 mb-1">Standard Delivery Fee (Within 10 KM)</label>
+              <label className="block font-extrabold text-slate-800 mb-1">Standard Delivery Fee (Within 25 KM)</label>
               <div className="relative">
                 <span className="absolute left-3 top-2.5 font-bold text-slate-400">₹</span>
                 <input
@@ -1611,7 +1592,7 @@ export default function AdminStoreSettingsPage() {
               <Truck className="text-emerald-700" size={18} /> Fast Delivery Partners & Quick Commerce Outlets
             </h2>
             <p className="text-xs text-slate-500 mt-0.5">
-              Enable or disable direct channel integrations for Swiggy, Zomato, Instamart, Blinkit, BigBasket, and Zepto.
+              Manage VeggieFlick direct hub delivery settings.
             </p>
           </div>
 

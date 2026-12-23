@@ -55,7 +55,7 @@ export function CutSelectorModal({ isOpen, onClose, productName, onSelectCut }: 
         </div>
 
         <p className="mt-3 text-xs text-muted">
-          Choose how you want <strong className="text-ink">{productName}</strong> prepared by our Koyambedu hub chefs:
+          Choose how you want <strong className="text-ink">{productName}</strong> prepared by our K.K. Nagar hub chefs:
         </p>
 
         <div className="mt-4 grid gap-2.5">

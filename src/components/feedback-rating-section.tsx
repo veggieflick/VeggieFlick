@@ -33,7 +33,7 @@ const INITIAL_REVIEWS: ReviewItem[] = [
     location: "Anna Nagar West",
     rating: 5,
     date: "3 days ago",
-    comment: "Ordered the tossed fruit salad and sprouted salad bowl. Cold delivery through Uber Direct arrived crisp with zero browning.",
+    comment: "Ordered the tossed fruit salad and sprouted salad bowl. Cold morning delivery arrived crisp with zero browning.",
     verified: true,
     productTag: "Fruit Salad Bowl",
   },

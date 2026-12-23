@@ -203,9 +203,6 @@ export default function CartPage() {
                   label="Delivery"
                   value={cart.totals.deliveryCharge === 0 ? "FREE (Coupon)" : formatINR(cart.totals.deliveryCharge, true)}
                 />
-                {cart.totals.taxAmount > 0 && (
-                  <Row label="GST" value={formatINR(cart.totals.taxAmount, true)} />
-                )}
                 <div className="mt-1 flex justify-between border-t border-line pt-3 text-[15px]">
                   <dt className="font-semibold">Grand total</dt>
                   <dd className="font-semibold">{formatINR(cart.totals.grandTotal, true)}</dd>

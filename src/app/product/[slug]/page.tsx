@@ -41,20 +41,37 @@ export default async function ProductPage({ params }: { params: Params }) {
   const related = await getRelatedProducts(product.categorySlug, product.id, 8);
   const defaultVariant = product.variants.find((v) => v.isDefault) ?? product.variants[0];
 
+  const rawSiteUrl = process.env.NEXT_PUBLIC_SITE_URL?.trim();
+  const siteUrl = rawSiteUrl && rawSiteUrl.length > 0 ? rawSiteUrl : "https://www.veggieflick.com";
+  const primaryImageUrl = product.images?.[0]?.imageUrl;
+
   const jsonLd = {
     "@context": "https://schema.org",
     "@type": "Product",
     name: product.name,
+    url: `${siteUrl}/product/${product.slug}`,
+    ...(primaryImageUrl
+      ? {
+          image: primaryImageUrl.startsWith("http")
+            ? primaryImageUrl
+            : `${siteUrl}${primaryImageUrl}`,
+        }
+      : {}),
     description: product.shortDescription ?? product.description,
     sku: product.sku,
     brand: { "@type": "Brand", name: "VeggieFlick" },
-    aggregateRating: {
-      "@type": "AggregateRating",
-      ratingValue: product.ratingAverageNumber,
-      reviewCount: Math.max(1, product.ratingCount),
-    },
+    ...(product.ratingCount > 0
+      ? {
+          aggregateRating: {
+            "@type": "AggregateRating",
+            ratingValue: product.ratingAverageNumber,
+            reviewCount: product.ratingCount,
+          },
+        }
+      : {}),
     offers: {
       "@type": "Offer",
+      url: `${siteUrl}/product/${product.slug}`,
       priceCurrency: "INR",
       price: defaultVariant?.sellingPrice ?? 0,
       availability:
@@ -81,7 +98,9 @@ export default async function ProductPage({ params }: { params: Params }) {
         <h1 className="text-2xl font-bold tracking-tight md:text-4xl">{product.name}</h1>
         {product.tamilName && <p className="text-sm text-muted">{product.tamilName}</p>}
         <div className="mt-2 flex flex-wrap items-center gap-3 text-sm">
-          <Rating value={product.ratingAverageNumber} count={product.ratingCount} />
+          {product.ratingCount > 0 && (
+            <Rating value={product.ratingAverageNumber} count={product.ratingCount} />
+          )}
           <span className="text-muted">· {product.soldCount.toLocaleString("en-IN")} sold</span>
           {product.isOrganic && <span className="font-semibold text-brand-700">· Certified organic</span>}
         </div>
@@ -142,13 +161,17 @@ export default async function ProductPage({ params }: { params: Params }) {
 
         <aside className="card p-6">
           <h2 className="text-lg font-bold">Customer reviews</h2>
-          <div className="mt-3 flex items-center gap-3">
-            <span className="text-4xl font-extrabold">{product.ratingAverageNumber.toFixed(1)}</span>
-            <div>
-              <Rating value={product.ratingAverageNumber} />
-              <p className="text-xs text-muted">{product.ratingCount} verified ratings</p>
+          {product.ratingCount > 0 ? (
+            <div className="mt-3 flex items-center gap-3">
+              <span className="text-4xl font-extrabold">{product.ratingAverageNumber.toFixed(1)}</span>
+              <div>
+                <Rating value={product.ratingAverageNumber} />
+                <p className="text-xs text-muted">{product.ratingCount} verified ratings</p>
+              </div>
             </div>
-          </div>
+          ) : (
+            <p className="mt-2 text-sm text-muted">No ratings yet.</p>
+          )}
 
           <ul className="mt-5 grid gap-4">
             {product.reviews.length === 0 && (

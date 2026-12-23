@@ -34,8 +34,8 @@ const INITIAL_BANNERS: HomepageBanner[] = [
   {
     id: "banner-1",
     title: "Fresh Ooty Cut Veggies & Gourmet Meal Kits",
-    subtitle: "Cleaned, Ozonated & Chopped Daily at Koyambedu Hub. 18-Min Delivery to K.K. Nagar & Ashok Nagar.",
-    badge: "FAST 10 KM DELIVERY",
+    subtitle: "Cleaned, Ozonated & Chopped Daily at K.K. Nagar Hub. Next-Day 6 AM – 8 AM Morning Delivery.",
+    badge: "FAST 25 KM DELIVERY",
     ctaText: "Shop Cut Veggies Now",
     ctaLink: "/shop?category=chopped-vegetables",
     imageUrl: "https://images.unsplash.com/photo-1540420773420-3366772f4999?w=1200&q=80",
@@ -436,7 +436,7 @@ export default function AdminBannersPage() {
                   <input
                     type="text"
                     name="badge"
-                    defaultValue={editingBanner?.badge || "FAST 10 KM DELIVERY"}
+                    defaultValue={editingBanner?.badge || "FAST 25 KM DELIVERY"}
                     className="w-full rounded-xl border border-slate-200 px-3 py-2 text-slate-900 font-bold"
                     required
                   />

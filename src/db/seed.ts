@@ -565,7 +565,7 @@ async function main() {
           sellingPrice: variant.price.toFixed(2),
           costPrice: (variant.price * 0.72).toFixed(2),
           discountPercentage: discount.toFixed(2),
-          taxPercentage: (p.tax ?? 0).toFixed(2),
+          taxPercentage: "0.00",
           isDefault: vi === 0,
         })
         .returning();

@@ -72,7 +72,7 @@ export default async function AdminDashboardPage() {
             <h1 className="text-xl font-black tracking-tight text-slate-900">KK Nagar Operations Hub</h1>
           </div>
           <p className="text-xs text-muted mt-1">
-            50, 51st St, 9th Sector Hub · 10 km Delivery SLA · Lifetime revenue {formatINR(stats.lifetimeRevenue)}
+            No.1128, New No.51, 75th Street, 12th Sector, K.K. Nagar, Chennai - 600078 · 25 km Delivery SLA · Lifetime revenue {formatINR(stats.lifetimeRevenue)}
           </p>
         </div>
 

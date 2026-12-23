@@ -22,7 +22,7 @@ export async function POST(request: Request) {
           Authorization: `Bearer ${process.env.RESEND_API_KEY}`,
         },
         body: JSON.stringify({
-          from: "VeggieFlick <hello@veggieflick.in>",
+          from: "VeggieFlick <veggieflick@gmail.com>",
           to: [email],
           subject: "Welcome to VeggieFlick",
           html: "<p>Thanks for subscribing! Fresh drops, recipes and offers land in your inbox every Friday.</p>",

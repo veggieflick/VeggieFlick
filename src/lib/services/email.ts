@@ -36,7 +36,7 @@ export async function getEmailConfig(): Promise<EmailConfig> {
   const brevoApiKey = process.env.BREVO_API_KEY || settingsMap.brevo_api_key || "";
   const smtpUser = process.env.SMTP_USER || settingsMap.smtp_user || process.env.EMAIL_USER || "";
   const smtpPass = process.env.SMTP_PASS || settingsMap.smtp_pass || process.env.EMAIL_PASS || "";
-  const fromEmail = settingsMap.from_email || smtpUser || "login@veggieflick.in";
+  const fromEmail = settingsMap.from_email || smtpUser || "veggieflick@gmail.com";
 
   if (preferred === "gmail_smtp" && smtpUser && smtpPass) {
     return { provider: "gmail_smtp", smtpUser, smtpPass, fromEmail };
@@ -65,7 +65,7 @@ export async function sendEmail(payload: EmailPayload): Promise<{ success: boole
   // 1. Resend API
   if (config.provider === "resend" && config.resendApiKey) {
     try {
-      const fromAddr = config.fromEmail?.includes("@") ? config.fromEmail : "VeggieFlick <login@veggieflick.in>";
+      const fromAddr = config.fromEmail?.includes("@") ? config.fromEmail : "VeggieFlick <veggieflick@gmail.com>";
       const res = await fetch("https://api.resend.com/emails", {
         method: "POST",
         headers: {
@@ -133,7 +133,7 @@ export async function sendEmail(payload: EmailPayload): Promise<{ success: boole
           "api-key": config.brevoApiKey,
         },
         body: JSON.stringify({
-          sender: { name: "VeggieFlick", email: config.fromEmail || "noreply@veggieflick.in" },
+          sender: { name: "VeggieFlick", email: config.fromEmail || "veggieflick@gmail.com" },
           to: [{ email: payload.to }],
           subject: payload.subject,
           htmlContent: payload.html,

@@ -80,27 +80,14 @@ const INITIAL_APPS: AppIntegration[] = [
     ],
   },
   {
-    id: "app-uber-direct",
-    name: "Uber Direct On-Demand Delivery API",
+    id: "app-direct-delivery",
+    name: "Direct Hub Morning Delivery",
     category: "Logistics",
-    description: "Instant auto-dispatch of electric scooter riders within K.K. Nagar, Vadapalani, and Ashok Nagar 10 km hub radius.",
-    iconBg: "bg-slate-900 text-white",
+    description: "Next-day 6:00 AM – 8:00 AM morning delivery within 25 km of K.K. Nagar Hub (order cut-off: 9:00 PM previous day).",
+    iconBg: "bg-emerald-800 text-white",
     status: "Connected",
     fields: [
-      { label: "Uber Direct Customer ID", key: "uberCustId", value: "ub_cust_kk_nagar_01", placeholder: "Customer ID" },
-      { label: "Client Secret Token", key: "uberSecret", value: "••••••••••••••••", placeholder: "Client secret", isSecret: true },
-    ],
-  },
-  {
-    id: "app-swiggy-zomato",
-    name: "Swiggy & Zomato Quick Commerce Outlets",
-    category: "Logistics",
-    description: "Publish cut veggie inventory to Swiggy Instamart and Zomato Everyday channels with automated stock sync.",
-    iconBg: "bg-orange-600 text-white",
-    status: "Connected",
-    fields: [
-      { label: "Swiggy Merchant Store Code", key: "swiggyCode", value: "SWG-MAIY-019", placeholder: "Store Code" },
-      { label: "Zomato Partner ID", key: "zomatoId", value: "ZOM-CHE-8812", placeholder: "Partner ID" },
+      { label: "Hub Coverage Radius (km)", key: "radiusKm", value: "25", placeholder: "25" },
     ],
   },
 ];
@@ -165,7 +152,7 @@ export default function AdminAppStorePage() {
             App Store & Sales Channel Integrations
           </h1>
           <p className="text-xs text-slate-300 mt-1 max-w-2xl">
-            Directly connect Google Ads, Meta Facebook/Instagram Pixel, WhatsApp Business API, Razorpay, and Uber Direct delivery channels to your VeggieFlick back-office.
+            Directly connect Google Ads, Meta Facebook/Instagram Pixel, WhatsApp Business API, Razorpay, and direct hub delivery settings to your VeggieFlick back-office.
           </p>
         </div>
         <div className="flex items-center gap-2">

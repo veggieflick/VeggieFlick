@@ -28,7 +28,7 @@ type Category = { id: string; name: string; slug: string; icon: string };
 type Suggestion = { name: string; slug: string; emoji: string; categoryName: string; price: string };
 
 const DELIVERY_AREAS = [
-  "K K Nagar (10 km Radius)",
+  "K.K. Nagar (25 km Radius)",
   "Anna Nagar",
   "T. Nagar",
   "Adyar",
@@ -36,16 +36,6 @@ const DELIVERY_AREAS = [
   "Porur",
   "OMR Thoraipakkam",
   "Mylapore",
-];
-
-const DELIVERY_PARTNERS = [
-  { name: "Uber Direct", color: "bg-slate-900" },
-  { name: "Swiggy", color: "bg-orange-500" },
-  { name: "Zomato", color: "bg-red-500" },
-  { name: "Instamart", color: "bg-amber-500" },
-  { name: "Blinkit", color: "bg-yellow-500" },
-  { name: "BigBasket", color: "bg-green-600" },
-  { name: "Zepto", color: "bg-purple-600" },
 ];
 
 export function SiteHeader() {
@@ -131,7 +121,7 @@ export function SiteHeader() {
         </div>
       )}
 
-      {/* Top Bar with Timings, Status, Per-Order Delivery Fee Notice, Partners & WhatsApp */}
+      {/* Top Bar with Per-Order Delivery Fee Notice & WhatsApp */}
       <div className="border-b border-line/60 bg-gradient-to-r from-emerald-950 via-slate-900 to-teal-950 text-white">
         <div className="container-page flex h-10 items-center justify-between gap-3 text-xs overflow-x-auto scrollbar-hide">
           <div className="flex items-center gap-3 shrink-0">
@@ -143,18 +133,6 @@ export function SiteHeader() {
                   ? announcementText
                   : deliveryBanner}
               </span>
-            </div>
-          </div>
-
-          {/* Delivery Partners Badge Strip */}
-          <div className="hidden lg:flex items-center gap-2 shrink-0 text-[11px] text-slate-300">
-            <span className="font-semibold text-slate-400">Partners:</span>
-            <div className="flex items-center gap-1">
-              {DELIVERY_PARTNERS.map((partner) => (
-                <span key={partner.name} className="px-1.5 py-0.5 rounded bg-white/10 text-white font-extrabold text-[10px] tracking-tight">
-                  {partner.name}
-                </span>
-              ))}
             </div>
           </div>
 

@@ -10,7 +10,7 @@ import { OrderStatusToast } from "@/components/order-status-toast";
 import { AntiInspect } from "@/components/security/anti-inspect";
 
 const rawSiteUrl = process.env.NEXT_PUBLIC_SITE_URL?.trim();
-const siteUrl = rawSiteUrl && rawSiteUrl.length > 0 ? rawSiteUrl : "https://veggieflick.in";
+const siteUrl = rawSiteUrl && rawSiteUrl.length > 0 ? rawSiteUrl : "https://www.veggieflick.com";
 
 export const metadata: Metadata = {
   metadataBase: new URL(siteUrl),
@@ -28,7 +28,7 @@ export const metadata: Metadata = {
     "grocery delivery Chennai",
     "VeggieFlick",
   ],
-  authors: [{ name: "VeggieFlick Retail Private Limited" }],
+  authors: [{ name: "VeggieFlick" }],
   openGraph: {
     type: "website",
     locale: "en_IN",
@@ -60,17 +60,25 @@ const organizationJsonLd = {
   "@context": "https://schema.org",
   "@type": "GroceryStore",
   name: "VeggieFlick",
-  image: `${siteUrl}/images/hero-fresh.jpg`,
-  description: "Farm fresh vegetables and fruits delivered across Chennai.",
+  url: siteUrl,
+  image: `${siteUrl}/images/chopped-veggies-platter.jpg`,
+  description:
+    "Freshly cut vegetables delivered across Chennai within a 25 km radius. Order by 9 PM for next-day 6 AM – 8 AM morning delivery.",
+  email: "veggieflick@gmail.com",
+  telephone: "+919840532826",
   address: {
     "@type": "PostalAddress",
-    streetAddress: "Koyambedu Market Complex",
+    streetAddress: "No.1128, New No.51, 75th Street, 12th Sector, K.K. Nagar",
     addressLocality: "Chennai",
     addressRegion: "Tamil Nadu",
-    postalCode: "600026",
+    postalCode: "600078",
     addressCountry: "IN",
   },
-  telephone: "+914440002200",
+  identifier: {
+    "@type": "PropertyValue",
+    name: "FSSAI Registration No.",
+    value: "22426545000536",
+  },
   priceRange: "₹₹",
   areaServed: "Chennai",
   currenciesAccepted: "INR",

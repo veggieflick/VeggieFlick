@@ -221,9 +221,7 @@ export function computeTotals(
   );
   const { discount, freeDelivery: couponFreeDelivery } = computeDiscount(coupon, subtotal);
   const freeDelivery = couponFreeDelivery;
-  const taxAmount = round2(
-    items.reduce((sum, item) => sum + (item.unitPrice * item.quantity * item.taxPercentage) / 100, 0),
-  );
+  const taxAmount = 0;
 
   const { deliveryCharge, payableAmount } = calculateDeliveryAndPayable({
     subtotal,

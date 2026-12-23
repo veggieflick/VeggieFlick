@@ -83,8 +83,8 @@ export default function ContactPage() {
               </span>
               <h3 className="text-sm font-extrabold text-ink">Email Us</h3>
               <p className="text-xs text-slate-500 mt-0.5">For corporate & accounts</p>
-              <a href="mailto:hello@veggieflick.in" className="mt-2 block text-sm font-black text-emerald-800 hover:underline">
-                hello@veggieflick.in
+              <a href="mailto:veggieflick@gmail.com" className="mt-2 block text-sm font-black text-emerald-800 hover:underline">
+                veggieflick@gmail.com
               </a>
             </div>
 
@@ -92,10 +92,10 @@ export default function ContactPage() {
               <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-50 text-emerald-800 mb-3">
                 <Clock size={18} />
               </span>
-              <h3 className="text-sm font-extrabold text-ink">Working Hours</h3>
-              <p className="text-xs text-slate-500 mt-0.5">All 7 days a week</p>
-              <p className="mt-2 text-sm font-black text-slate-800">
-                6:00 AM – 9:00 PM Daily
+              <h3 className="text-sm font-extrabold text-ink">Order Cut-Off & Delivery</h3>
+              <p className="text-xs text-slate-500 mt-0.5">Next-day morning delivery</p>
+              <p className="mt-2 text-xs font-black text-slate-800">
+                Order by 9:00 PM · Delivery 6:00 AM – 8:00 AM
               </p>
             </div>
 
@@ -104,9 +104,9 @@ export default function ContactPage() {
                 <MapPin size={18} />
               </span>
               <h3 className="text-sm font-extrabold text-ink">Chennai Hub</h3>
-              <p className="text-xs text-slate-500 mt-0.5">Cold prep & packaging facility</p>
+              <p className="text-xs text-slate-500 mt-0.5">FSSAI Reg. No.: 22426545000536</p>
               <p className="mt-2 text-xs font-bold text-slate-800 leading-snug">
-                No. 50, 51st Street, 9th Sector, KK Nagar, Chennai – 600078
+                No.1128, New No.51, 75th Street, 12th Sector, K.K. Nagar, Chennai - 600078
               </p>
             </div>
           </div>
