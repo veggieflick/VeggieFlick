@@ -18,7 +18,7 @@ export default async function HomePage() {
     counts,
   ] = await Promise.all([
     listCollection({ category: "chopped-vegetables" }, 10, "popularity"),
-    listCollection({ category: "combos" }, 6, "popularity"),
+    listCollection({ category: "combos" }, 12, "popularity"),
     catalogCounts(),
   ]);
 

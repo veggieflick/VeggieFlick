@@ -671,7 +671,7 @@ export const ALL_PRODUCTS: ProductItem[] = [
   },
   {
     "id": "3e5238cf-a0e2-4989-9439-d59f46b1ccf6",
-    "name": "All types of Spinach (mention the spinach name in watzup)",
+    "name": "All Types of Spinach (Specify Variety on WhatsApp)",
     "tamilName": "அனைத்து வகை கீரைகள் (பெயரை வாட்ஸ்அப்பில் குறிப்பிடவும்)",
     "slug": "all-types-of-spinach-mention-the-spinach-name-in-watzup",
     "emoji": "",
@@ -2447,7 +2447,7 @@ export const ALL_PRODUCTS: ProductItem[] = [
   },
   {
     "id": "4e80bc38-27e7-4592-967b-a6c483e45e07",
-    "name": "Others please mention in watzup",
+    "name": "Custom Vegetable Cut Request (Specify on WhatsApp)",
     "tamilName": "பிற காய்கறிகள் (வாட்ஸ்அப்பில் தெரிவிக்கவும்)",
     "slug": "custom-vegetable-request-whatsapp",
     "emoji": "",

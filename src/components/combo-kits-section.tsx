@@ -8,7 +8,7 @@ import { useStoreStatus } from "@/components/store-status-context";
 import { formatINR } from "@/lib/utils";
 import { motion } from "framer-motion";
 import { CustomIngredientModal, COMBO_INGREDIENTS } from "@/components/custom-ingredient-modal";
-import type { ProductCardData } from "@/components/product-card";
+import { ProductCard, type ProductCardData } from "@/components/product-card";
 
 type ComboKit = {
   id: string;
@@ -155,6 +155,9 @@ export function ComboKitsSection({ liveCombos = [] }: { liveCombos?: ProductCard
     };
   });
 
+  const matchedIds = new Set(resolvedKits.map((k) => k.productId));
+  const extraCombos = liveCombos.filter((lc) => !matchedIds.has(lc.id));
+
   const handleConfirmCombo = async (kit: ComboKit, data: { weight: string; price: number; ingredients: string[] }) => {
     if (!isStoreOpen) {
       notify("கடையில் தற்போது ஆர்டர் எடுப்பது நிறுத்திவைக்கப்பட்டுள்ளது (Store is Offline)", "error");
@@ -293,6 +296,32 @@ export function ComboKitsSection({ liveCombos = [] }: { liveCombos?: ProductCard
             </motion.div>
           ))}
         </div>
+
+        {extraCombos.length > 0 && (
+          <div className="mt-10 pt-8 border-t border-amber-200/70">
+            <div className="flex flex-wrap items-center justify-between gap-2 mb-5">
+              <div>
+                <h3 className="text-lg md:text-xl font-extrabold text-ink tracking-tight">
+                  Fruits, Diet &amp; Sprouts Combo Packs
+                </h3>
+                <p className="text-xs text-slate-600 mt-0.5">
+                  Pick your pack weight and add straight to cart — freshly packed for morning delivery.
+                </p>
+              </div>
+              <a
+                href="/shop?category=combos"
+                className="text-xs font-bold text-emerald-800 hover:text-emerald-950"
+              >
+                View all combos →
+              </a>
+            </div>
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4 md:gap-4">
+              {extraCombos.map((product, index) => (
+                <ProductCard key={product.id} product={product} index={index} />
+              ))}
+            </div>
+          </div>
+        )}
       </div>
 
       {activeKit && (
