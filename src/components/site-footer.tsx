@@ -2,6 +2,7 @@ import Link from "next/link";
 import { Bike, Clock, Leaf, Mail, MapPin, Phone, ShieldCheck, Sparkles } from "lucide-react";
 import { NewsletterForm } from "@/components/newsletter-form";
 import { LiveDeliveryBannerText } from "@/components/delivery-banner-text";
+import { CookieSettingsButton } from "@/components/analytics/cookie-settings-button";
 
 const SHOP_LINKS = [
   { label: "Chopped Vegetables", href: "/shop?category=chopped-vegetables" },
@@ -170,7 +171,11 @@ export function SiteFooter() {
       <div className="border-t border-line">
         <div className="container-page flex flex-col items-center justify-between gap-2 py-4 text-[11px] text-muted md:flex-row">
           <p>© {new Date().getFullYear()} VeggieFlick. All rights reserved.</p>
-          <p>No.1128, New No.51, 75th Street, 12th Sector, K.K. Nagar, Chennai - 600078 · FSSAI: 22426545000536</p>
+          <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1">
+            <p>No.1128, New No.51, 75th Street, 12th Sector, K.K. Nagar, Chennai - 600078 · FSSAI: 22426545000536</p>
+            <span aria-hidden>·</span>
+            <CookieSettingsButton />
+          </div>
         </div>
       </div>
     </footer>

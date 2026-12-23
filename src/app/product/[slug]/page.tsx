@@ -7,6 +7,7 @@ import { ProductPurchasePanel } from "@/components/product-detail-client";
 import { ProductCard } from "@/components/product-card";
 import { Breadcrumb, Rating, SectionHeading } from "@/components/ui/primitives";
 import { formatDateIST } from "@/lib/utils";
+import { ProductViewTracker } from "@/components/analytics/product-view-tracker";
 
 export const dynamic = "force-dynamic";
 
@@ -84,6 +85,16 @@ export default async function ProductPage({ params }: { params: Params }) {
   return (
     <div className="container-page py-6 md:py-10">
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }} />
+      <ProductViewTracker
+        item={{
+          item_id: product.sku || product.id,
+          item_name: product.name,
+          item_category: product.categoryName,
+          item_variant: defaultVariant?.variantName,
+          price: Number(defaultVariant?.sellingPrice ?? 0),
+          quantity: 1,
+        }}
+      />
 
       <Breadcrumb
         items={[

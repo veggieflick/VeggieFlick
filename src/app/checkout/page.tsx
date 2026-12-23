@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   CheckCircle2,
   CreditCard,
@@ -23,6 +23,7 @@ import { useStoreStatus } from "@/components/store-status-context";
 import { formatINR } from "@/lib/utils";
 import { calculateDeliveryAndPayable, DEFAULT_DELIVERY_CONFIG, type DeliveryChargeConfig } from "@/lib/delivery-slabs";
 import { Breadcrumb, EmptyState } from "@/components/ui/primitives";
+import { trackBeginCheckout, trackPurchaseOnce } from "@/lib/analytics/datalayer";
 
 /* ------------------------------------------------------------------ */
 /* Payment Brand Icons (SVG)                                          */
@@ -283,6 +284,23 @@ export default function CheckoutPage() {
     return () => clearTimeout(timer);
   }, [user, loadContext]);
 
+  const beganCheckoutRef = useRef(false);
+  useEffect(() => {
+    if (beganCheckoutRef.current || cartLoading || cart.items.length === 0) return;
+    beganCheckoutRef.current = true;
+    trackBeginCheckout({
+      value: payableAmount || cart.totals.grandTotal,
+      coupon: cart.totals.couponCode,
+      items: cart.items.map((item) => ({
+        item_id: item.productId,
+        item_name: item.name,
+        item_variant: item.variantName,
+        price: Number(item.unitPrice),
+        quantity: item.quantity,
+      })),
+    });
+  }, [cartLoading, cart.items, cart.totals.grandTotal, cart.totals.couponCode, payableAmount]);
+
 
   // GPS Live Location Fetch
   async function handleUseLiveLocation() {
@@ -428,8 +446,28 @@ export default function CheckoutPage() {
         return;
       }
 
+      // Snapshot non-PII GA4 items before refreshCart clears the basket.
+      const gaPurchaseItems = cart.items.map((item) => ({
+        item_id: item.productId,
+        item_name: item.name,
+        item_variant: item.variantName,
+        price: Number(item.unitPrice),
+        quantity: item.quantity,
+      }));
+      const gaPurchaseValue = Number(json.data.grandTotal ?? payableAmount);
+      const gaPurchaseShipping = Number(json.data.deliveryCharge ?? deliveryCharge);
+      const gaPurchaseCoupon = cart.totals.couponCode;
+
       // COD Flow
       if (activeMethod === "cod") {
+        trackPurchaseOnce({
+          orderId: String(json.data.orderId),
+          orderNumber: String(json.data.orderNumber || json.data.orderId),
+          value: gaPurchaseValue,
+          shipping: gaPurchaseShipping,
+          coupon: gaPurchaseCoupon,
+          items: gaPurchaseItems,
+        });
         await refreshCart();
         notify(`Order ${json.data.orderNumber} placed successfully with Cash on Delivery!`);
         router.push(`/orders/${json.data.orderId}?placed=1`);
@@ -511,6 +549,14 @@ export default function CheckoutPage() {
               });
               const verifyJson = await verifyRes.json();
               if (verifyJson?.success) {
+                trackPurchaseOnce({
+                  orderId: String(json.data.orderId),
+                  orderNumber: String(json.data.orderNumber || json.data.orderId),
+                  value: gaPurchaseValue,
+                  shipping: gaPurchaseShipping,
+                  coupon: gaPurchaseCoupon,
+                  items: gaPurchaseItems,
+                });
                 await refreshCart();
                 notify(`Payment received (${paymentResponse.razorpay_payment_id})! Order confirmed.`);
                 router.push(`/orders/${json.data.orderId}?placed=1`);

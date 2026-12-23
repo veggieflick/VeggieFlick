@@ -8,6 +8,7 @@ import { useApp } from "@/components/providers";
 import { ORDER_STATUS_FLOW, ORDER_STATUS_LABEL, formatDateTimeIST, formatINR } from "@/lib/utils";
 import { Breadcrumb, StatusPill } from "@/components/ui/primitives";
 import { ScratchCardModal } from "@/components/scratch-card-modal";
+import { trackPurchaseOnce } from "@/lib/analytics/datalayer";
 
 type OrderDetail = {
   id: string;
@@ -142,6 +143,19 @@ export default function OrderDetailPage() {
             const verifyJson = await verifyRes.json();
             setBusy(false);
             if (verifyJson?.success) {
+              trackPurchaseOnce({
+                orderId: order.id,
+                orderNumber: order.orderNumber,
+                value: Number(order.grandTotal),
+                shipping: Number(order.deliveryCharge),
+                items: (order.items || []).map((item) => ({
+                  item_id: item.id,
+                  item_name: item.productName,
+                  item_variant: item.variantName,
+                  price: Number(item.unitPrice),
+                  quantity: item.quantity,
+                })),
+              });
               notify("Payment verified successfully!");
               void load();
             } else {

@@ -9,6 +9,7 @@ import { FloatingActions, HideOnAdmin, MobileBottomNav } from "@/components/mobi
 import { OrderStatusToast } from "@/components/order-status-toast";
 import { AntiInspect } from "@/components/security/anti-inspect";
 import { GtmNoscript, GtmScript } from "@/components/analytics/gtm-script";
+import { ConsentBanner } from "@/components/analytics/consent-banner";
 
 const rawSiteUrl = process.env.NEXT_PUBLIC_SITE_URL?.trim();
 const siteUrl = rawSiteUrl && rawSiteUrl.length > 0 ? rawSiteUrl : "https://www.veggieflick.com";
@@ -134,6 +135,9 @@ export default function RootLayout({ children }: { children: ReactNode }) {
             <MobileBottomNav />
             <FloatingActions />
             <OrderStatusToast />
+            <HideOnAdmin>
+              <ConsentBanner />
+            </HideOnAdmin>
             <AntiInspect />
           </div>
         </AppProviders>

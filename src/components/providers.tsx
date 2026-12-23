@@ -123,6 +123,7 @@ async function callApi<T>(input: string, init?: RequestInit): Promise<ApiEnvelop
 
 import { LanguageProvider } from "@/components/language-context";
 import { StoreStatusProvider } from "@/components/store-status-context";
+import { trackAddToCart } from "@/lib/analytics/datalayer";
 
 export function AppProviders({ children }: { children: ReactNode }) {
   const [cart, setCart] = useState<CartSummary>(EMPTY_CART);
@@ -178,15 +179,35 @@ export function AppProviders({ children }: { children: ReactNode }) {
 
   const addItem = useCallback(
     async (productId: string, variantId: string, quantity = 1, customMeta?: AddItemCustomMeta) => {
-      const done = await mutate(
-        "/api/v1/cart",
-        { method: "POST", body: JSON.stringify({ productId, variantId, quantity, ...customMeta }) },
-        "Added to basket",
-      );
-      if (done) setDrawerOpen(true);
-      return done;
+      const result = await callApi<CartSummary>("/api/v1/cart", {
+        method: "POST",
+        body: JSON.stringify({ productId, variantId, quantity, ...customMeta }),
+      });
+      if (result.success && result.data) {
+        setCart(result.data);
+        notify("Added to basket");
+        setDrawerOpen(true);
+        const addedLine =
+          result.data.items.find((i) => i.variantId === variantId) ??
+          result.data.items.find((i) => i.productId === productId);
+        if (addedLine) {
+          trackAddToCart({
+            item_id: addedLine.productId,
+            item_name: addedLine.name,
+            item_variant: addedLine.variantName,
+            price: Number(addedLine.unitPrice),
+            quantity,
+          });
+        }
+        return true;
+      }
+      const errMsg = result.error?.message;
+      if (errMsg && !errMsg.toLowerCase().includes("cart is empty")) {
+        notify(errMsg, "error");
+      }
+      return false;
     },
-    [mutate],
+    [notify],
   );
 
   const setQuantity = useCallback(
