@@ -1,7 +1,7 @@
 import { round2 } from "@/lib/utils";
 
-/** Per-order delivery charge applies (no free delivery threshold). */
-export const FREE_DELIVERY_MIN_ORDER = 0;
+/** Default free delivery threshold (₹599; Admin-configurable via Offers & Coupons → Free Delivery). */
+export const FREE_DELIVERY_MIN_ORDER = 599;
 
 /** Default minimum delivery charge (₹60) when KM pricing is disabled or no rule matches. */
 export const DEFAULT_DELIVERY_CHARGE = 60;
@@ -224,6 +224,7 @@ export function calculateDeliveryAndPayable(params: {
   taxAmount?: number;
   distanceKm?: number | null;
   isFreeDeliveryCoupon?: boolean;
+  freeDeliveryThreshold?: number | null;
   extraFee?: number;
   deliveryConfig?: Partial<DeliveryChargeConfig> | null;
 }) {
@@ -237,6 +238,7 @@ export function calculateDeliveryAndPayable(params: {
       payableAmount: 0,
       isFreeDelivery: false,
       amountToFreeDelivery: 0,
+      freeDeliveryThreshold: Math.max(0, round2(params.freeDeliveryThreshold ?? 0)),
     };
   }
 
@@ -248,15 +250,19 @@ export function calculateDeliveryAndPayable(params: {
         ? round2(cfg.rainSurgeFee)
         : 0;
 
-  const isFreeDelivery = Boolean(params.isFreeDeliveryCoupon);
+  const threshold = Math.max(0, round2(params.freeDeliveryThreshold ?? 0));
+  const qualifiesByThreshold = threshold > 0 && subtotal >= threshold;
+  const isFreeDelivery = Boolean(params.isFreeDeliveryCoupon) || qualifiesByThreshold;
   const baseDelivery = deliveryChargeForDistance(params.distanceKm, cfg);
   const deliveryCharge = isFreeDelivery ? 0 : round2(baseDelivery + surgeExtra);
   const payableAmount = round2(Math.max(0, subtotal - discount + deliveryCharge + taxAmount));
+  const amountToFreeDelivery = threshold > 0 ? round2(Math.max(0, threshold - subtotal)) : 0;
 
   return {
     deliveryCharge,
     payableAmount,
     isFreeDelivery,
-    amountToFreeDelivery: 0,
+    amountToFreeDelivery,
+    freeDeliveryThreshold: threshold,
   };
 }

@@ -3,13 +3,12 @@ import { applyCouponToCart, removeCouponFromCart } from "@/lib/services/cart";
 import { couponSchema } from "@/lib/validation";
 import { db } from "@/db";
 import { coupons } from "@/db/schema";
-import { and, eq, gt } from "drizzle-orm";
+import { and, eq, gt, isNull } from "drizzle-orm";
+import { FALLBACK_COUPONS } from "@/lib/data/fallback-content";
 
 export const dynamic = "force-dynamic";
 
-import { FALLBACK_COUPONS } from "@/lib/data/fallback-content";
-
-/** GET /api/v1/coupon — active offers a shopper can apply. */
+/** GET /api/v1/coupon — public active campaign offers (excludes customer-locked private reward codes). */
 export async function GET() {
   return handle(async () => {
     try {
@@ -23,9 +22,17 @@ export async function GET() {
           minimumOrderAmount: coupons.minimumOrderAmount,
           maximumDiscount: coupons.maximumDiscount,
           expiryDate: coupons.expiryDate,
+          campaignKey: coupons.campaignKey,
         })
         .from(coupons)
-        .where(and(eq(coupons.status, "active"), gt(coupons.expiryDate, new Date())))
+        .where(
+          and(
+            eq(coupons.status, "active"),
+            gt(coupons.expiryDate, new Date()),
+            isNull(coupons.assignedProfileId),
+            isNull(coupons.assignedPhone),
+          ),
+        )
         .orderBy(coupons.minimumOrderAmount);
       if (rows && rows.length > 0) return ok(rows);
     } catch (err) {
@@ -35,7 +42,7 @@ export async function GET() {
   });
 }
 
-/** POST /api/v1/coupon — apply a coupon to the basket. */
+/** POST /api/v1/coupon — apply a coupon to the basket with strict backend validation. */
 export async function POST(request: Request) {
   return handle(async () => {
     const { code } = await parseBody(request, couponSchema);

@@ -26,6 +26,7 @@ const NAV = [
   { href: "/admin/customers", label: "Customers CRM", Icon: Users },
   { href: "/admin/banners", label: "Storefront Banners", Icon: ImageIcon },
   { href: "/admin/apps", label: "App Store & Channels", Icon: AppWindow },
+  { href: "/admin/offers", label: "Offers & Coupons", Icon: Ticket },
   { href: "/admin/marketing", label: "Marketing & Promos", Icon: Megaphone },
   { href: "/admin/delivery-settings", label: "Delivery Hub", Icon: Truck },
   { href: "/admin/settings", label: "Store Settings", Icon: Settings },

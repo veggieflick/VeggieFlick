@@ -37,8 +37,18 @@ export type CartTotals = {
   grandTotal: number;
   couponCode: string | null;
   isFreeDelivery?: boolean;
+  isAutoFreeDelivery?: boolean;
   freeDeliveryThreshold: number;
   amountToFreeDelivery: number;
+  freeMiniProduct?: {
+    offerId: string;
+    title: string;
+    productId: string;
+    variantId: string;
+    productName: string;
+    variantName: string;
+    minOrderAmount: number;
+  } | null;
 };
 
 export type CartSummary = {

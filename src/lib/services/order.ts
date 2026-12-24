@@ -34,6 +34,13 @@ import {
   normalizeDeliveryConfig,
 } from "@/lib/services/delivery";
 import { sendWhatsAppOrderAlert } from "@/lib/services/whatsapp";
+import {
+  getEligibleFreeMiniProduct,
+  getFreeDeliveryThreshold,
+  processReferralRewardForOrder,
+  recordCouponRedemption,
+  validateCouponStrict,
+} from "@/lib/services/offers";
 
 function isUUID(str: string): boolean {
   return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(str);
@@ -281,23 +288,22 @@ export async function placeOrder(profileId: string, input: PlaceOrderInput) {
 
       let couponRow: typeof coupons.$inferSelect | null = null;
       if (cart.couponCode) {
-        const [row] = await tx
-          .select()
-          .from(coupons)
-          .where(and(eq(coupons.couponCode, cart.couponCode), eq(coupons.status, "active")))
-          .limit(1);
-        if (
-          row &&
-          row.expiryDate.getTime() > Date.now() &&
-          row.usedCount < row.usageLimit &&
-          subtotal >= toNumber(row.minimumOrderAmount)
-        ) {
-          couponRow = row;
-        }
+        couponRow = await validateCouponStrict({
+          code: cart.couponCode,
+          subtotal,
+          profileId: targetProfileId,
+          phone: prof?.phone ?? address.contactPhone ?? null,
+          items: lines.map((l) => ({ productId: l.productId, quantity: l.quantity })),
+          client: tx,
+        });
       }
 
       const { discount, freeDelivery: couponFreeDelivery } = computeDiscount(couponRow, subtotal);
-      const freeDelivery = couponFreeDelivery;
+      const freeDeliveryThreshold = await getFreeDeliveryThreshold();
+      const freeGift = await getEligibleFreeMiniProduct(
+        subtotal,
+        lines.map((l) => l.productId),
+      );
 
       let deliveryConfig = await getDeliveryChargeConfig();
       try {
@@ -318,7 +324,8 @@ export async function placeOrder(profileId: string, input: PlaceOrderInput) {
         discount,
         taxAmount,
         distanceKm,
-        isFreeDeliveryCoupon: freeDelivery,
+        isFreeDeliveryCoupon: couponFreeDelivery,
+        freeDeliveryThreshold,
         deliveryConfig,
       });
 
@@ -394,8 +401,8 @@ export async function placeOrder(profileId: string, input: PlaceOrderInput) {
         }
       }
 
-      await tx.insert(orderItems).values(
-        lines.map((line) => ({
+      await tx.insert(orderItems).values([
+        ...lines.map((line) => ({
           orderId: order.id,
           productId: line.productId,
           variantId: line.variantId,
@@ -406,7 +413,22 @@ export async function placeOrder(profileId: string, input: PlaceOrderInput) {
           unitPrice: String(toNumber(line.sellingPrice)),
           totalPrice: String(round2(toNumber(line.sellingPrice) * line.quantity)),
         })),
-      );
+        ...(freeGift
+          ? [
+              {
+                orderId: order.id,
+                productId: freeGift.productId,
+                variantId: freeGift.variantId,
+                productName: `${freeGift.productName} (FREE Gift)`,
+                variantName: freeGift.variantName,
+                emoji: "gift",
+                quantity: 1,
+                unitPrice: "0.00",
+                totalPrice: "0.00",
+              },
+            ]
+          : []),
+      ]);
 
       for (const line of lines) {
         await tx
@@ -442,10 +464,15 @@ export async function placeOrder(profileId: string, input: PlaceOrderInput) {
       });
 
       if (couponRow) {
-        await tx
-          .update(coupons)
-          .set({ usedCount: sql`${coupons.usedCount} + 1` })
-          .where(eq(coupons.id, couponRow.id));
+        await recordCouponRedemption({
+          tx,
+          coupon: couponRow,
+          orderId: order.id,
+          profileId: targetProfileId,
+          discountAmount: discount,
+          orderSubtotal: subtotal,
+          orderTotal: grandTotal,
+        });
       }
 
       await tx
@@ -483,6 +510,15 @@ export async function placeOrder(profileId: string, input: PlaceOrderInput) {
     });
 
     memoryOrderStore.set(res.order.id, res.order);
+
+    // Unlock ₹50 referral reward coupon if this is a referred customer's 1st successful order
+    if (!res.duplicated) {
+      await processReferralRewardForOrder({
+        referredProfileId: res.order.profileId,
+        orderId: res.order.id,
+        orderSubtotal: toNumber(res.order.subtotal),
+      }).catch(() => undefined);
+    }
 
     // Send WhatsApp Alert for successful order
     try {
@@ -567,12 +603,14 @@ export async function placeOrder(profileId: string, input: PlaceOrderInput) {
     const isFallbackFreeDelivery = Boolean(
       cartSummary.totals?.couponCode && (cartSummary.totals?.isFreeDelivery || cartSummary.totals?.deliveryCharge === 0),
     );
+    const fallbackFreeDeliveryThreshold = await getFreeDeliveryThreshold();
     const { deliveryCharge: calcDelivery, payableAmount: calcGrandTotal } = calculateDeliveryAndPayable({
       subtotal: calcSubtotal,
       discount: calcDiscount,
       taxAmount: calcTax,
       distanceKm: fallbackDistanceKm,
       isFreeDeliveryCoupon: isFallbackFreeDelivery,
+      freeDeliveryThreshold: fallbackFreeDeliveryThreshold,
       deliveryConfig: fallbackDeliveryConfig,
     });
 

@@ -226,8 +226,10 @@ export default function AdminMarketingPage() {
             <span className="text-xs font-semibold uppercase tracking-wider">Referral Reward</span>
             <Gift className="h-5 w-5 text-purple-600" />
           </div>
-          <p className="mt-2 text-2xl font-bold text-slate-900">₹100 Wallet</p>
-          <p className="mt-1 text-xs text-slate-500 font-medium">Per successful referral</p>
+          <p className="mt-2 text-2xl font-bold text-slate-900">₹50 Coupon</p>
+          <a href="/admin/offers" className="mt-1 inline-block text-xs text-brand-700 font-semibold hover:underline">
+            Manage all 8 offers →
+          </a>
         </div>
       </div>
 

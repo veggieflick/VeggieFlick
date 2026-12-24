@@ -9,6 +9,12 @@ import {
   type DeliveryChargeConfig,
 } from "@/lib/delivery-slabs";
 import { estimateDistanceFromAddress, getDeliveryChargeConfig } from "@/lib/services/delivery";
+import {
+  getEligibleFreeMiniProduct,
+  getFreeDeliveryThreshold,
+  validateCouponStrict,
+  type EligibleFreeGift,
+} from "@/lib/services/offers";
 import { FALLBACK_COUPONS } from "@/lib/data/fallback-content";
 import { FALLBACK_PRODUCTS } from "@/lib/services/catalog";
 
@@ -37,9 +43,12 @@ export type CartTotals = {
   taxAmount: number;
   grandTotal: number;
   couponCode: string | null;
+  couponTitle?: string | null;
   isFreeDelivery?: boolean;
+  isAutoFreeDelivery?: boolean;
   freeDeliveryThreshold: number;
   amountToFreeDelivery: number;
+  freeMiniProduct?: EligibleFreeGift | null;
 };
 
 export type CartSummary = {
@@ -155,43 +164,37 @@ export async function loadCartLines(cartId: string): Promise<CartLine[]> {
   }
 }
 
-export async function validateCoupon(code: string, subtotal: number) {
-  let coupon: any = null;
+export async function validateCoupon(
+  code: string,
+  subtotal: number,
+  options?: { profileId?: string | null; phone?: string | null; items?: Array<{ productId: string; quantity: number }> },
+) {
   try {
-    const [row] = await db
-      .select()
-      .from(coupons)
-      .where(and(eq(coupons.couponCode, code.toUpperCase()), eq(coupons.status, "active")))
-      .limit(1);
-    coupon = row;
+    return await validateCouponStrict({
+      code,
+      subtotal,
+      profileId: options?.profileId ?? null,
+      phone: options?.phone ?? null,
+      items: options?.items ?? [],
+    });
   } catch (err) {
+    if (err instanceof ApiError) throw err;
     console.warn("validateCoupon db error:", err);
   }
 
-  if (!coupon) {
-    const fb = FALLBACK_COUPONS.find((c) => c.couponCode === code.toUpperCase());
-    if (fb) {
-      coupon = {
-        ...fb,
-        usedCount: 0,
-        usageLimit: 10000,
-      };
-    }
-  }
-
-  if (!coupon) throw new ApiError("This coupon code is not valid", 404, "COUPON_NOT_FOUND");
-  if (coupon.expiryDate.getTime() < Date.now())
+  // Fallback only if DB is unreachable
+  const upper = code.trim().toUpperCase();
+  const fb = FALLBACK_COUPONS.find((c) => c.couponCode === upper);
+  if (!fb) throw new ApiError("This coupon code is not valid", 404, "COUPON_NOT_FOUND");
+  if (fb.expiryDate.getTime() < Date.now())
     throw new ApiError("This coupon has expired", 400, "COUPON_EXPIRED");
-  if (coupon.usedCount >= coupon.usageLimit)
-    throw new ApiError("This coupon has reached its usage limit", 400, "COUPON_EXHAUSTED");
-  if (subtotal < toNumber(coupon.minimumOrderAmount))
+  if (subtotal < toNumber(fb.minimumOrderAmount))
     throw new ApiError(
-      `Add items worth ₹${Math.ceil(toNumber(coupon.minimumOrderAmount) - subtotal)} more to use ${coupon.couponCode}`,
+      `Add items worth ₹${Math.ceil(toNumber(fb.minimumOrderAmount) - subtotal)} more to use ${fb.couponCode}`,
       400,
       "COUPON_MIN_ORDER",
     );
-
-  return coupon;
+  return { ...fb, usedCount: 0, usageLimit: 10000 };
 }
 
 export function computeDiscount(
@@ -210,27 +213,37 @@ export function computeDiscount(
 
 export function computeTotals(
   items: CartLine[],
-  coupon: { discountType: string; discountValue: string; maximumDiscount: string | null } | null,
+  coupon: { discountType: string; discountValue: string; maximumDiscount: string | null; title?: string | null } | null,
   couponCode: string | null,
   distanceKm: number | null = null,
   deliveryConfig: Partial<DeliveryChargeConfig> | null = null,
+  freeDeliveryThreshold = 0,
+  freeMiniProduct: EligibleFreeGift | null = null,
 ): CartTotals {
   const subtotal = round2(items.reduce((sum, item) => sum + item.unitPrice * item.quantity, 0));
   const savings = round2(
     items.reduce((sum, item) => sum + Math.max(0, item.mrp - item.unitPrice) * item.quantity, 0),
   );
   const { discount, freeDelivery: couponFreeDelivery } = computeDiscount(coupon, subtotal);
-  const freeDelivery = couponFreeDelivery;
   const taxAmount = 0;
 
-  const { deliveryCharge, payableAmount } = calculateDeliveryAndPayable({
+  const {
+    deliveryCharge,
+    payableAmount,
+    isFreeDelivery,
+    amountToFreeDelivery,
+    freeDeliveryThreshold: resolvedThreshold,
+  } = calculateDeliveryAndPayable({
     subtotal,
     discount,
     taxAmount,
     distanceKm,
-    isFreeDeliveryCoupon: freeDelivery,
+    isFreeDeliveryCoupon: couponFreeDelivery,
+    freeDeliveryThreshold,
     deliveryConfig,
   });
+
+  const isAutoFreeDelivery = !couponFreeDelivery && resolvedThreshold > 0 && subtotal >= resolvedThreshold;
 
   return {
     subtotal,
@@ -240,9 +253,12 @@ export function computeTotals(
     taxAmount,
     grandTotal: items.length === 0 ? 0 : payableAmount,
     couponCode,
-    isFreeDelivery: freeDelivery,
-    freeDeliveryThreshold: 0,
-    amountToFreeDelivery: 0,
+    couponTitle: coupon?.title ?? null,
+    isFreeDelivery,
+    isAutoFreeDelivery,
+    freeDeliveryThreshold: resolvedThreshold,
+    amountToFreeDelivery,
+    freeMiniProduct,
   };
 }
 
@@ -323,7 +339,15 @@ async function getMemoryCartSummary(
   const bucket = getBucketMap(bucketKey);
   const items = Array.from(bucket.values());
   const appliedCoupon = memoryCouponBuckets.get(bucketKey) ?? null;
-  const deliveryConfig = await getDeliveryChargeConfig();
+  const [deliveryConfig, freeDeliveryThreshold] = await Promise.all([
+    getDeliveryChargeConfig(),
+    getFreeDeliveryThreshold(),
+  ]);
+  const subtotal = items.reduce((sum, item) => sum + item.unitPrice * item.quantity, 0);
+  const freeMiniProduct = await getEligibleFreeMiniProduct(
+    subtotal,
+    items.map((i) => i.productId),
+  );
 
   let distanceKm: number | null = overrideDistanceKm ?? null;
   if (overrideDistanceKm === undefined && bucketKey.startsWith("usr:")) {
@@ -336,6 +360,8 @@ async function getMemoryCartSummary(
     appliedCoupon?.couponCode ?? null,
     distanceKm,
     deliveryConfig,
+    freeDeliveryThreshold,
+    freeMiniProduct,
   );
   return {
     cartId: bucketKey,
@@ -354,31 +380,44 @@ export async function getCartSummary(
     if (cart) {
       const items = await loadCartLines(cart.id);
       if (items.length > 0) {
-        let coupon = null;
+        const session = await getSession().catch(() => null);
+        const subtotalBefore = items.reduce((sum, i) => sum + i.unitPrice * i.quantity, 0);
+        let couponUsable: any = null;
         if (cart.couponCode) {
-          const [row] = await db
-            .select()
-            .from(coupons)
-            .where(and(eq(coupons.couponCode, cart.couponCode), eq(coupons.status, "active")))
-            .limit(1)
-            .catch(() => []);
-          coupon = row ?? null;
+          try {
+            couponUsable = await validateCouponStrict({
+              code: cart.couponCode,
+              subtotal: subtotalBefore,
+              profileId: cart.profileId ?? session?.id ?? null,
+              phone: session?.phone ?? null,
+              items: items.map((i) => ({ productId: i.productId, quantity: i.quantity })),
+            });
+          } catch {
+            couponUsable = null;
+          }
         }
 
-        const deliveryConfig = await getDeliveryChargeConfig();
+        const [deliveryConfig, freeDeliveryThreshold, freeMiniProduct] = await Promise.all([
+          getDeliveryChargeConfig(),
+          getFreeDeliveryThreshold(),
+          getEligibleFreeMiniProduct(
+            subtotalBefore,
+            items.map((i) => i.productId),
+          ),
+        ]);
         const distanceKm =
           overrideDistanceKm !== undefined
             ? overrideDistanceKm
             : await resolveDefaultUserDistanceKm(cart.profileId);
 
-        const subtotalBefore = items.reduce((sum, i) => sum + i.unitPrice * i.quantity, 0);
-        const couponUsable = coupon && subtotalBefore >= toNumber(coupon.minimumOrderAmount) ? coupon : null;
         const totals = computeTotals(
           items,
           couponUsable,
           couponUsable?.couponCode ?? null,
           distanceKm,
           deliveryConfig,
+          freeDeliveryThreshold,
+          freeMiniProduct,
         );
         await persistTotals(cart.id, totals).catch(() => undefined);
 
@@ -628,7 +667,12 @@ export async function clearCart() {
 export async function applyCouponToCart(code: string) {
   const summary = await getCartSummary(true);
   if (summary.items.length === 0) throw new ApiError("Your cart is empty", 400, "CART_EMPTY");
-  const coupon = await validateCoupon(code, summary.totals.subtotal);
+  const session = await getSession().catch(() => null);
+  const coupon = await validateCoupon(code, summary.totals.subtotal, {
+    profileId: session?.id ?? null,
+    phone: session?.phone ?? null,
+    items: summary.items.map((i) => ({ productId: i.productId, quantity: i.quantity })),
+  });
   const bucketKey = await getMemoryBucketKey(true);
   memoryCouponBuckets.set(bucketKey, coupon);
   try {

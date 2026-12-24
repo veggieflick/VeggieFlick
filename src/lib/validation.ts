@@ -167,12 +167,94 @@ export const productCreateSchema = z
 export const couponCreateSchema = z.object({
   couponCode: z.string().trim().min(3).max(40).toUpperCase(),
   title: z.string().trim().min(3).max(160),
+  description: z.string().trim().max(600).optional(),
   discountType: z.enum(["percentage", "fixed_amount", "free_delivery"]),
   discountValue: z.coerce.number().min(0).max(100000),
   minimumOrderAmount: z.coerce.number().min(0).max(100000).default(0),
-  maximumDiscount: z.coerce.number().min(0).max(100000).optional(),
+  maximumDiscount: z.coerce.number().min(0).max(100000).optional().nullable(),
   usageLimit: z.coerce.number().int().min(1).max(1000000).default(1000),
-  expiryDays: z.coerce.number().int().min(1).max(365).default(30),
+  perUserLimit: z.coerce.number().int().min(1).max(1000).default(1),
+  expiryDays: z.coerce.number().int().min(1).max(730).default(30),
+  expiryDate: z.string().trim().optional(),
+  campaignKey: z.string().trim().max(64).optional().nullable(),
+  assignedProfileId: z.string().trim().uuid().optional().nullable(),
+  assignedPhone: z.string().trim().max(20).optional().nullable(),
+  isProductCredit: z.boolean().optional().default(false),
+  rulesJson: z
+    .object({
+      firstOrderOnly: z.boolean().optional(),
+      secondOrderOnly: z.boolean().optional(),
+      requiredComboQty: z.coerce.number().int().min(0).max(50).optional(),
+      eligibleComboIds: z.array(z.string().trim().min(1)).optional(),
+      eligibleProductIds: z.array(z.string().trim().min(1)).optional(),
+      freeProductId: z.string().trim().nullable().optional(),
+      freeVariantId: z.string().trim().nullable().optional(),
+      freeProductName: z.string().trim().nullable().optional(),
+      dailyCodeDate: z.string().trim().nullable().optional(),
+    })
+    .optional()
+    .nullable(),
+});
+
+export const offerUpdateSchema = z.object({
+  id: z.string().trim().uuid(),
+  title: z.string().trim().min(2).max(160).optional(),
+  subtitle: z.string().trim().max(240).nullable().optional(),
+  description: z.string().trim().max(1000).nullable().optional(),
+  couponCode: z.string().trim().max(40).nullable().optional(),
+  discountType: z.enum(["percentage", "fixed_amount", "free_delivery"]).optional(),
+  discountValue: z.coerce.number().min(0).max(100000).optional(),
+  minOrderAmount: z.coerce.number().min(0).max(100000).optional(),
+  maxDiscount: z.coerce.number().min(0).max(100000).nullable().optional(),
+  usageLimit: z.coerce.number().int().min(1).max(1000000).optional(),
+  perUserLimit: z.coerce.number().int().min(1).max(1000).optional(),
+  expiryDays: z.coerce.number().int().min(1).max(730).optional(),
+  startsAt: z.string().trim().nullable().optional(),
+  expiresAt: z.string().trim().nullable().optional(),
+  isActive: z.boolean().optional(),
+  isAutoApply: z.boolean().optional(),
+  isProductCredit: z.boolean().optional(),
+  configJson: z.record(z.string(), z.unknown()).optional(),
+});
+
+export const rewardClaimCreateSchema = z
+  .object({
+    claimType: z.enum(["instagram", "whatsapp"]),
+    customerName: z.string().trim().min(2).max(160),
+    customerPhone: phoneSchema,
+    orderIdentifier: z.string().trim().min(3).max(60),
+    instagramPostUrl: z.string().trim().max(500).optional(),
+    screenshotUrl: z.string().trim().max(500).optional(),
+  })
+  .superRefine((val, ctx) => {
+    if (val.claimType === "instagram") {
+      if (!val.instagramPostUrl || !/^https?:\/\/(www\.)?instagram\.com\/.+/i.test(val.instagramPostUrl)) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["instagramPostUrl"],
+          message: "Enter a valid Instagram post or Reel URL (https://www.instagram.com/...)",
+        });
+      }
+    }
+    if (val.claimType === "whatsapp") {
+      if (!val.screenshotUrl || (!val.screenshotUrl.startsWith("/api/v1/media/") && !/^https?:\/\//i.test(val.screenshotUrl))) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["screenshotUrl"],
+          message: "Please upload a screenshot of your WhatsApp Status",
+        });
+      }
+    }
+  });
+
+export const adminRewardActionSchema = z.object({
+  id: z.string().trim().uuid(),
+  action: z.enum(["approve", "reject", "generate_coupon", "mark_sent", "mark_expired", "send_whatsapp_api"]),
+  rejectionReason: z.string().trim().max(500).optional(),
+  adminNotes: z.string().trim().max(500).optional(),
+  expiryDays: z.coerce.number().int().min(1).max(365).optional(),
+  minOrderAmount: z.coerce.number().min(0).max(100000).optional(),
+  discountValue: z.coerce.number().min(1).max(50000).optional(),
 });
 
 export const newsletterSchema = z.object({

@@ -220,20 +220,20 @@ function AccountContent() {
           </div>
           <div className="card p-6">
             <h2 className="flex items-center gap-2 text-[16px] font-semibold">
-              <Gift size={18} className="text-emerald-700" /> Refer & Earn ₹100
+              <Gift size={18} className="text-emerald-700" /> Refer &amp; Earn ₹50
             </h2>
             <p className="mt-2 text-[13px] text-muted">
-              Share your code with friends in Chennai. Both of you get ₹100 credited to your VeggieFlick Wallet on their 1st order!
+              Share your unique code with friends in Chennai. Earn a ₹50 VeggieFlick reward coupon after their 1st successful order!
             </p>
             <div className="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-emerald-200 bg-emerald-50/70 p-3">
               <span className="font-mono text-lg font-bold tracking-widest text-emerald-900">
-                {user.referralCode ?? "VEGGIE100"}
+                {user.referralCode ?? "VEGGIE50"}
               </span>
               <div className="flex gap-2">
                 <button
                   type="button"
                   onClick={() => {
-                    void navigator.clipboard.writeText(user.referralCode ?? "VEGGIE100");
+                    void navigator.clipboard.writeText(user.referralCode ?? "VEGGIE50");
                     notify("Referral code copied!");
                   }}
                   className="btn btn-outline btn-sm bg-white text-xs font-bold"
@@ -242,9 +242,9 @@ function AccountContent() {
                 </button>
                 <a
                   href={`https://wa.me/?text=${encodeURIComponent(
-                    `Hey! Get ₹100 off your first farm fresh vegetable order on VeggieFlick Chennai using my code: ${
-                      user.referralCode ?? "VEGGIE100"
-                    }\nShop here: https://www.veggieflick.com`
+                    `Hey! Order freshly cut vegetables on VeggieFlick Chennai using my referral code: ${
+                      user.referralCode ?? "VEGGIE50"
+                    } and save with code FRESH50 (₹50 off first order above ₹299)!\nShop here: https://www.veggieflick.com`
                   )}`}
                   target="_blank"
                   rel="noopener noreferrer"
@@ -254,9 +254,14 @@ function AccountContent() {
                 </a>
               </div>
             </div>
-            <p className="mt-3 text-[11px] text-muted">
-              Tier progress: <strong className="text-ink">{user.loyaltyTier}</strong> · {user.loyaltyPoints} points. Earn 1 point per ₹100 spent.
-            </p>
+            <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
+              <p className="text-[11px] text-muted">
+                Tier progress: <strong className="text-ink">{user.loyaltyTier}</strong> · {user.loyaltyPoints} points. Earn 1 point per ₹100 spent.
+              </p>
+              <Link href="/offers#claim-rewards" className="text-[11px] font-bold text-emerald-800 hover:underline">
+                My Reward Claims &amp; Coupons →
+              </Link>
+            </div>
           </div>
         </div>
       )}

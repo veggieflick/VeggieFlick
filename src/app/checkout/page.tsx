@@ -200,6 +200,9 @@ export default function CheckoutPage() {
   const [selectedBank, setSelectedBank] = useState<string>("HDFC");
 
   const [notes, setNotes] = useState("");
+  const [couponInput, setCouponInput] = useState("");
+  const [couponBusy, setCouponBusy] = useState(false);
+  const [couponMessage, setCouponMessage] = useState<{ type: "ok" | "err"; text: string } | null>(null);
   const [form, setForm] = useState(EMPTY_FORM);
   const [showForm, setShowForm] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -207,15 +210,16 @@ export default function CheckoutPage() {
   const [error, setError] = useState<string | null>(null);
   const [idempotencyKey] = useState(() => `vf-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`);
 
-  const { deliveryCharge, payableAmount } = useMemo(() => {
+  const { deliveryCharge, payableAmount, isFreeDelivery, amountToFreeDelivery } = useMemo(() => {
     return calculateDeliveryAndPayable({
       subtotal: cart.totals.subtotal,
       discount: cart.totals.discount,
       taxAmount: cart.totals.taxAmount,
       distanceKm: selectedAddress?.distanceKm ?? null,
       isFreeDeliveryCoupon: Boolean(
-        cart.totals.couponCode && (cart.totals.isFreeDelivery || cart.totals.deliveryCharge === 0),
+        cart.totals.couponCode && cart.totals.isFreeDelivery && !cart.totals.isAutoFreeDelivery,
       ),
+      freeDeliveryThreshold: cart.totals.freeDeliveryThreshold ?? 0,
       extraFee: rainSurgeExtra,
       deliveryConfig,
     });
@@ -226,10 +230,51 @@ export default function CheckoutPage() {
     cart.totals.deliveryCharge,
     cart.totals.couponCode,
     cart.totals.isFreeDelivery,
+    cart.totals.isAutoFreeDelivery,
+    cart.totals.freeDeliveryThreshold,
     selectedAddress?.distanceKm,
     rainSurgeExtra,
     deliveryConfig,
   ]);
+
+  async function handleApplyCoupon() {
+    const code = couponInput.trim().toUpperCase();
+    if (!code) return;
+    setCouponBusy(true);
+    setCouponMessage(null);
+    try {
+      const res = await fetch("/api/v1/coupon", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ code }),
+      });
+      const json = await res.json();
+      if (!json.success) {
+        setCouponMessage({ type: "err", text: json.error?.message || "Invalid coupon code" });
+        return;
+      }
+      setCouponInput("");
+      await refreshCart();
+      setCouponMessage({ type: "ok", text: `Coupon ${code} applied!` });
+      notify(`Coupon ${code} applied!`);
+    } catch {
+      setCouponMessage({ type: "err", text: "Network error applying coupon" });
+    } finally {
+      setCouponBusy(false);
+    }
+  }
+
+  async function handleRemoveCoupon() {
+    setCouponBusy(true);
+    setCouponMessage(null);
+    try {
+      await fetch("/api/v1/coupon", { method: "DELETE" });
+      await refreshCart();
+      notify("Coupon removed");
+    } finally {
+      setCouponBusy(false);
+    }
+  }
 
   const loadContext = useCallback(async () => {
     try {
@@ -1258,6 +1303,81 @@ export default function CheckoutPage() {
               ))}
             </ul>
 
+            {/* Promo Code Section */}
+            <div className="mt-4 border-t border-slate-200 pt-4">
+              <label htmlFor="checkout-promo" className="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-2">
+                Promo / Reward Code
+              </label>
+              {cart.totals.couponCode ? (
+                <div className="flex items-center justify-between rounded-xl border border-emerald-300 bg-emerald-50 px-3 py-2">
+                  <div>
+                    <p className="font-mono text-xs font-black text-emerald-900">{cart.totals.couponCode}</p>
+                    <p className="text-[11px] text-emerald-700 font-medium">
+                      {cart.totals.discount > 0
+                        ? `Saving ${formatINR(cart.totals.discount, true)}`
+                        : "Free delivery applied"}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => void handleRemoveCoupon()}
+                    disabled={couponBusy}
+                    className="text-xs font-bold text-rose-700 hover:underline disabled:opacity-50"
+                  >
+                    Remove
+                  </button>
+                </div>
+              ) : (
+                <div className="flex gap-2">
+                  <input
+                    id="checkout-promo"
+                    type="text"
+                    value={couponInput}
+                    onChange={(e) => setCouponInput(e.target.value.toUpperCase())}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") {
+                        e.preventDefault();
+                        void handleApplyCoupon();
+                      }
+                    }}
+                    placeholder="FRESH50 / VF-WA-..."
+                    className="flex-1 min-w-0 rounded-xl border border-slate-300 px-3 py-2 text-xs font-mono font-bold uppercase focus:border-emerald-600 focus:outline-none"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => void handleApplyCoupon()}
+                    disabled={couponBusy || !couponInput.trim()}
+                    className="rounded-xl bg-slate-900 px-3.5 py-2 text-xs font-bold text-white hover:bg-slate-800 disabled:opacity-50"
+                  >
+                    {couponBusy ? "..." : "Apply"}
+                  </button>
+                </div>
+              )}
+              {couponMessage && (
+                <p
+                  className={`mt-1.5 text-[11px] font-semibold ${
+                    couponMessage.type === "ok" ? "text-emerald-700" : "text-rose-700"
+                  }`}
+                >
+                  {couponMessage.text}
+                </p>
+              )}
+            </div>
+
+            {cart.totals.freeDeliveryThreshold > 0 && (
+              <div className="mt-3 rounded-xl border border-emerald-200 bg-emerald-50/70 px-3 py-2 text-[11px] font-semibold text-emerald-900">
+                {isFreeDelivery
+                  ? "🎉 Free Delivery unlocked!"
+                  : `Add ${formatINR(amountToFreeDelivery)} more for automatic FREE delivery (above ${formatINR(cart.totals.freeDeliveryThreshold)}).`}
+              </div>
+            )}
+
+            {cart.totals.freeMiniProduct && (
+              <div className="mt-2 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] font-semibold text-amber-900">
+                🎁 Complimentary Gift included: <strong>{cart.totals.freeMiniProduct.productName}</strong> (FREE)
+              </div>
+            )}
+
             <dl className="mt-4 grid gap-2 border-t border-slate-200 pt-4 text-sm">
               <div className="flex justify-between text-slate-600">
                 <dt>Subtotal</dt>
@@ -1265,7 +1385,7 @@ export default function CheckoutPage() {
               </div>
               {cart.totals.discount > 0 && (
                 <div className="flex justify-between text-emerald-700 font-semibold">
-                  <dt>Coupon Discount</dt>
+                  <dt>Coupon Discount{cart.totals.couponCode ? ` (${cart.totals.couponCode})` : ""}</dt>
                   <dd>−{formatINR(cart.totals.discount, true)}</dd>
                 </div>
               )}
